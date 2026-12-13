@@ -1,0 +1,43 @@
+# Environment variables & secrets (keep safe templates)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Python environments, caches & bytecode
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.coverage
+
+# Node & build outputs (preserve vendored frontend/vendor/*/dist and build)
+node_modules/
+/dist/
+/build/
+docs/handbook/build/
+
+# Large generated runtime SGP4 propagation output (computed live by backend.main
+# or regenerated via `python -m backend.orbital.propagator`)
+data/orbital_positions.json
+
+# Logs, local databases & temporary files
+*.log
+*.tmp
+*.temp
+*.db
+*.sqlite
+*.sqlite3
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+
+sanjaya/docs/handbook/build/
+sanjaya/data/orbital_positions.json

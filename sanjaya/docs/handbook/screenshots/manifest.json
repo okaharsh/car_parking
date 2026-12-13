@@ -1,0 +1,821 @@
+{
+ "left": {
+  "title": "Object catalogue panel",
+  "items": [
+   [
+    "Catalogue count badge",
+    "Number of records loaded from the cached catalogue file (2120)."
+   ],
+   [
+    "What am I looking at?",
+    "A fold-out help note. Click to open or close it."
+   ],
+   [
+    "Search box",
+    "Type part of a name or a NORAD ID. The list filters as you type."
+   ],
+   [
+    "Category filters",
+    "All, Satellite, Debris, Unclassified. The category comes from which CelesTrak group the record arrived in, not from a measurement of the object."
+   ],
+   [
+    "Propagated",
+    "How many records SGP4 could turn into a position just now."
+   ],
+   [
+    "Conjunctions",
+    "Number of fast close approaches in the stored screening result (329)."
+   ],
+   [
+    "Catalogue",
+    "Total records, the same as the badge."
+   ],
+   [
+    "Object row",
+    "Name, NORAD ID and international ID. The coloured dot shows the category. Click to select the object."
+   ],
+   [
+    "Element status chip",
+    "Age of this object's orbital elements: FRESH (under 24 h), AGING (24 to 48 h), STALE (48 h or more)."
+   ]
+  ]
+ },
+ "rt_scenario": {
+  "title": "Step 1: scenario controls (advanced parameters open)",
+  "items": [
+   [
+    "Scenario preset",
+    "Ready-made settings: +5 m/s in-track change on 33741, no-change control, +25 m/s radial change on 30802, or custom."
+   ],
+   [
+    "Target object",
+    "Which object receives the hidden velocity change, or none."
+   ],
+   [
+    "RIC axis",
+    "Direction of the change: In-track, Radial or Cross-track."
+   ],
+   [
+    "Delta-V (m/s)",
+    "Size of the injected velocity change."
+   ],
+   [
+    "Seed",
+    "Starting number of the random generator. The same seed reproduces the same run."
+   ],
+   [
+    "Trial",
+    "Which random trial of that seed to replay."
+   ],
+   [
+    "Observation budget",
+    "Maximum number of observations the sensor may take."
+   ],
+   [
+    "Reset / Replay Scenario",
+    "Builds a new simulated session from these values. Changes take effect only after this button."
+   ]
+  ]
+ },
+ "rt_baseline": {
+  "title": "Baseline encounter",
+  "items": [
+   [
+    "Pair",
+    "The two Fengyun-1C debris objects used by the experiment."
+   ],
+   [
+    "TCA",
+    "Predicted time of closest approach."
+   ],
+   [
+    "SGP4 screening miss",
+    "Distance found by the catalogue screener (predicted)."
+   ],
+   [
+    "Cowell+J2 nominal miss",
+    "Same encounter with the numerical model used inside the experiment. The bracket shows the difference."
+   ],
+   [
+    "Current EKF estimate",
+    "The filter's best estimate after the simulated observations so far."
+   ],
+   [
+    "Honesty note",
+    "Predictions, not observations; no operational probability."
+   ]
+  ]
+ },
+ "rt_status": {
+  "title": "Status strip",
+  "items": [
+   [
+    "SIMULATED EXPERIMENT",
+    "Everything on this screen after the baseline uses invented sensor data."
+   ],
+   [
+    "State",
+    "READY, a busy label while the server works, VISIBILITY MASKED or PASS COMPLETE."
+   ],
+   [
+    "Slot",
+    "Which of the 9 observation opportunities you are at, and its time offset from the start of the arc."
+   ],
+   [
+    "Observations",
+    "Used and allowed."
+   ],
+   [
+    "Policy",
+    "The active selection rule."
+   ]
+  ]
+ },
+ "rt_controls": {
+  "title": "Step 3: policy and action buttons",
+  "items": [
+   [
+    "CATALOGUE_ONLY",
+    "Takes no new observations. The reference case."
+   ],
+   [
+    "ROUND_ROBIN",
+    "Alternates between the visible objects."
+   ],
+   [
+    "UNCERTAINTY_ONLY",
+    "Observes the object whose position is least certain."
+   ],
+   [
+    "DECISION_IMPACT",
+    "Observes the object expected to reduce doubt about the screening category the most."
+   ],
+   [
+    "Execute Observation",
+    "Runs one simulated measurement on the recommended object. The label names that object, or says why it is disabled."
+   ],
+   [
+    "Compare Policies (1 Trial)",
+    "Runs all four policies on one identical simulated trial."
+   ],
+   [
+    "Compare 8-Trial MC",
+    "Runs all four on 8 random trials and averages. Takes longer."
+   ]
+  ]
+ },
+ "rt_anomaly": {
+  "title": "Step 2: anomaly detection panel",
+  "items": [
+   [
+    "Threshold",
+    "NIS value that must be exceeded 3 times in a row."
+   ],
+   [
+    "NOMINAL",
+    "Object A (30802) behaves as predicted."
+   ],
+   [
+    "ANOMALY FLAGGED",
+    "Object B (33741) does not."
+   ],
+   [
+    "Max persist NIS",
+    "Largest value sustained over 3 consecutive fixes."
+   ],
+   [
+    "Trigger offset",
+    "Seconds after the start of the arc when the flag was raised."
+   ],
+   [
+    "Causal Q prior",
+    "Whether the extra uncertainty for a possible velocity change was added (once)."
+   ],
+   [
+    "Input disclosure",
+    "The detector uses separate simulated position fixes, not the station's laser data."
+   ]
+  ]
+ },
+ "rt_station": {
+  "title": "Step 4A: station visibility at the first slot",
+  "items": [
+   [
+    "Station",
+    "Latitude, longitude and minimum elevation of the simulated Almaty station."
+   ],
+   [
+    "ELIGIBLE",
+    "Above 15 degrees: may be observed in this slot."
+   ],
+   [
+    "BELOW MASK",
+    "Too low above the horizon: cannot be observed."
+   ],
+   [
+    "Elevation",
+    "Angle above the local horizon."
+   ],
+   [
+    "Azimuth",
+    "Compass bearing from north."
+   ],
+   [
+    "Slant range",
+    "Straight-line distance from station to object."
+   ],
+   [
+    "Slot note",
+    "Time of the slot and the eligible NORAD IDs."
+   ]
+  ]
+ },
+ "rt_recommend": {
+  "title": "Step 4B: recommendation when both objects are visible (after 2 observations)",
+  "items": [
+   [
+    "Recommended target",
+    "NORAD ID and name chosen by the active policy."
+   ],
+   [
+    "Reason",
+    "A sentence comparing the two candidates."
+   ],
+   [
+    "Candidate bar",
+    "One bar per eligible object. Longer means more expected information."
+   ],
+   [
+    "Selected candidate",
+    "Marked SELECTED. EIG is expected information gain in nats; delta sigma squared is the expected drop in miss-distance variance; Tr(P) is the position uncertainty."
+   ]
+  ]
+ },
+ "rt_lidar": {
+  "title": "Step 5: simulated measurement and filter update (after 6 observations, log open)",
+  "items": [
+   [
+    "Latest target",
+    "Object observed last."
+   ],
+   [
+    "Simulated range z",
+    "The invented laser distance, including 10 m noise."
+   ],
+   [
+    "Predicted h(x⁻)",
+    "What the filter expected before seeing the measurement."
+   ],
+   [
+    "Innovation and NIS",
+    "Measured minus predicted, and its size relative to expectation."
+   ],
+   [
+    "Position sigma",
+    "Uncertainty of that object before and after the update."
+   ],
+   [
+    "PSD check",
+    "Confirms the covariance matrix is still mathematically valid."
+   ],
+   [
+    "Observation log",
+    "Click to show every observation, newest first."
+   ],
+   [
+    "Log row",
+    "Slot, time offset, target, range, innovation, NIS and uncertainty change."
+   ]
+  ]
+ },
+ "rt_uncertainty": {
+  "title": "Step 6: uncertainty before and after",
+  "items": [
+   [
+    "PSD badge",
+    "Both covariance matrices are valid."
+   ],
+   [
+    "Miss-axis sigma at TCA",
+    "Uncertainty of the predicted miss distance. Gold bar before, cyan bar after."
+   ],
+   [
+    "Object A position sigma",
+    "Size of A's position uncertainty."
+   ],
+   [
+    "Object B position sigma",
+    "Size of B's position uncertainty."
+   ]
+  ]
+ },
+ "rt_decision": {
+  "title": "Step 7A: screening category before and after",
+  "items": [
+   [
+    "Shift badge",
+    "CATEGORY UPDATED when the category changed."
+   ],
+   [
+    "Before",
+    "Estimated miss, entropy H, boundary ambiguity B and category with no observations."
+   ],
+   [
+    "After",
+    "The same four values after the observations."
+   ],
+   [
+    "Probability bar",
+    "Share of probability in each distance band under the simulated uncertainty."
+   ],
+   [
+    "Legend",
+    "Colour of each distance band."
+   ]
+  ]
+ },
+ "rt_compare1": {
+  "title": "Step 7B: one paired trial",
+  "items": [
+   [
+    "Mode",
+    "SINGLE PAIRED TRIAL or MONTE CARLO with the trial count."
+   ],
+   [
+    "Classification",
+    "Did the policy end in the same category as the simulated truth? FLIP means the category differs from the starting one."
+   ],
+   [
+    "Miss absolute error",
+    "Distance between estimated and true miss distance."
+   ],
+   [
+    "Sigma miss",
+    "Remaining uncertainty of the miss distance at TCA."
+   ],
+   [
+    "Entropy",
+    "Remaining doubt about the category, in nats."
+   ],
+   [
+    "Observation allocation",
+    "How many observations went to each object."
+   ]
+  ]
+ },
+ "rt_compare8": {
+  "title": "Step 7B: eight-trial Monte Carlo",
+  "items": [
+   [
+    "Mode",
+    "Now an average over 8 trials."
+   ],
+   [
+    "Catalogue only",
+    "No observations: wrong category in every trial."
+   ],
+   [
+    "Active policy row",
+    "The policy currently selected is shaded."
+   ]
+  ]
+ },
+ "rt_spent": {
+  "title": "Step 4A after the observation budget is used",
+  "items": [
+   [
+    "VISIBLE · NO BUDGET",
+    "Geometrically visible, but no observation can be scheduled."
+   ],
+   [
+    "Explanation",
+    "States that the budget is exhausted and lists what is above the mask."
+   ]
+  ]
+ },
+ "learn": {
+  "title": "Learn SANJAYA: principle and pipeline",
+  "items": [
+   [
+    "Title",
+    "Entry point for newcomers."
+   ],
+   [
+    "Pipeline diagram",
+    "The eight stages and the source file for each."
+   ]
+  ]
+ },
+ "demo1": {
+  "title": "Guided Demo, step 1",
+  "items": [
+   [
+    "DEMO MODE badge",
+    "Shown while the demo runs; reminds you that sensor data is simulated. Refresh is hidden."
+   ],
+   [
+    "Exit Demo",
+    "Leaves the demo and returns Home."
+   ],
+   [
+    "Step counter",
+    "Position within the nine steps."
+   ],
+   [
+    "Explanation",
+    "What is happening, why, what to observe and the next action."
+   ],
+   [
+    "Previous",
+    "Goes back one step."
+   ],
+   [
+    "Next Step",
+    "Goes forward; on step 9 it finishes the demo."
+   ],
+   [
+    "Close",
+    "Same as Exit Demo."
+   ]
+  ]
+ },
+ "home": {
+  "title": "Home: the whole operating picture",
+  "items": [
+   [
+    "Top bar",
+    "Navigation between the five screens, data status, demo launcher, refresh button and a UTC clock. It stays visible on every screen."
+   ],
+   [
+    "Object catalogue",
+    "Every tracked object, with search, category filters and counters."
+   ],
+   [
+    "3D globe",
+    "A rotatable Earth showing a sample of objects at their predicted positions and the orbit of the selected object."
+   ],
+   [
+    "Selected object",
+    "Identity, orbital elements, position and velocity of whichever object you clicked."
+   ],
+   [
+    "Conjunction strip",
+    "Predicted close approaches, closest first."
+   ]
+  ]
+ },
+ "topbar": {
+  "title": "Top bar",
+  "items": [
+   [
+    "SANJAYA brand",
+    "The product name. Clicking it returns to Home."
+   ],
+   [
+    "Home",
+    "Catalogue, globe, object details and conjunction strip together."
+   ],
+   [
+    "Object Catalogue",
+    "A wide version of the object list and details: use it to find and inspect objects."
+   ],
+   [
+    "Conjunction Watch",
+    "The conjunction table with more rows, next to the globe."
+   ],
+   [
+    "Intelligent Retasking",
+    "The simulated sensor-tasking experiment (Steps 1 to 7)."
+   ],
+   [
+    "Learn SANJAYA",
+    "Built-in beginner explanations. It never changes any data."
+   ],
+   [
+    "Data status",
+    "One word for how trustworthy the picture is right now: LIVE PROPAGATION, DATA REFRESH DUE, STALE ELEMENTS, LAST KNOWN DATA or SOURCE UNAVAILABLE (Chapter 5)."
+   ],
+   [
+    "Launch Demo",
+    "Starts the nine-step guided walkthrough. While it runs the label reads Exit Demo."
+   ],
+   [
+    "Refresh",
+    "Asks the server to download new orbital elements and re-run screening. It obeys CelesTrak's 2-hour rule. Do not press it during a demonstration: it overwrites the stored 7 December replay."
+   ],
+   [
+    "UTC clock",
+    "Coordinated Universal Time. All times in SANJAYA are UTC."
+   ]
+  ]
+ },
+ "search": {
+  "title": "Object Catalogue screen with a search and the Debris filter",
+  "items": [
+   [
+    "Search text",
+    "Only rows whose name or NORAD ID contains the text remain."
+   ],
+   [
+    "Active filter",
+    "The highlighted filter. Search and filter apply together."
+   ],
+   [
+    "Selected row",
+    "The highlighted row drives the details panel on the right and the orbit on the globe."
+   ],
+   [
+    "Details heading",
+    "Name and category of the selected object."
+   ]
+  ]
+ },
+ "selected": {
+  "title": "Selected object panel",
+  "items": [
+   [
+    "Object name",
+    "OBJECT_NAME from the catalogue record."
+   ],
+   [
+    "Category tag",
+    "SATELLITE, DEBRIS or UNCLASSIFIED, from the source group."
+   ],
+   [
+    "NORAD ID",
+    "The catalogue number that identifies this object everywhere."
+   ],
+   [
+    "International ID",
+    "Launch year, launch number of that year, and piece letter."
+   ],
+   [
+    "Element epoch",
+    "The instant at which the orbital elements were valid."
+   ],
+   [
+    "Element status",
+    "Freshness class and age in hours."
+   ],
+   [
+    "Altitude",
+    "Distance from Earth's centre minus a 6371 km mean Earth radius, from the current predicted position."
+   ],
+   [
+    "Period",
+    "Minutes per revolution, from mean motion."
+   ],
+   [
+    "Inclination",
+    "Tilt of the orbit plane from the equator."
+   ],
+   [
+    "Eccentricity",
+    "How far from circular the orbit is (0 is a circle)."
+   ],
+   [
+    "Position X, Y, Z",
+    "Predicted position in kilometres in the TEME frame, updated every 2 s."
+   ],
+   [
+    "Velocity X, Y, Z",
+    "Predicted velocity in km/s in the TEME frame."
+   ],
+   [
+    "Source chips",
+    "Which CelesTrak group(s) supplied the record."
+   ]
+  ]
+ },
+ "globebar": {
+  "title": "Globe information strip and toolbar",
+  "items": [
+   [
+    "SGP4 PREDICTED",
+    "Reminder that every position on the globe is a model prediction, not a sensor measurement."
+   ],
+   [
+    "Epoch",
+    "Element epoch of the selected object."
+   ],
+   [
+    "Element age",
+    "Hours since that epoch. It matches the Element status in the details panel."
+   ],
+   [
+    "Window selector",
+    "How much of the orbit line to draw: 1 orbit, 2 orbits, 6 hours or 12 hours."
+   ],
+   [
+    "Timestamps",
+    "Opens or closes the data freshness panel."
+   ],
+   [
+    "Zoom in",
+    "Moves the camera closer to Earth."
+   ],
+   [
+    "Zoom out",
+    "Moves the camera away."
+   ],
+   [
+    "Reset view",
+    "Returns the camera to its starting position."
+   ],
+   [
+    "Orbit path",
+    "Shows or hides the selected object's orbit line."
+   ],
+   [
+    "Labels",
+    "Shows names for all drawn objects. The selected and hovered ones are always labelled."
+   ]
+  ]
+ },
+ "freshness": {
+  "title": "Data freshness and sources panel",
+  "items": [
+   [
+    "Overall status",
+    "The same status word as the top bar."
+   ],
+   [
+    "Last provider retrieval",
+    "When the catalogue was last downloaded, and how long ago."
+   ],
+   [
+    "Newest element epoch",
+    "The most recent epoch of any record in the catalogue."
+   ],
+   [
+    "Last SGP4 propagation",
+    "When positions were last computed. This is calculation time, not observation time."
+   ],
+   [
+    "Conjunction screening",
+    "When the stored screening result was produced. The screened time window is stated above the conjunction table."
+   ],
+   [
+    "Source chips",
+    "Per CelesTrak group: record count and cache state. The active group shows 403 POLICY SKIP. Also element-age counts and whether the optional Space-Track and N2YO services are configured."
+   ],
+   [
+    "Honesty note",
+    "States that these are predictions from OMM elements, not live sensor observations."
+   ]
+  ]
+ },
+ "globe": {
+  "title": "Globe with labels switched on",
+  "items": [
+   [
+    "Legend",
+    "Marker colours: propagated object, debris source, unclassified, and objects in a selected conjunction."
+   ],
+   [
+    "Model credit",
+    "The Earth model is by Akshat under the CC BY 4.0 licence."
+   ],
+   [
+    "Toolbar",
+    "Camera and display buttons (previous figure)."
+   ]
+  ]
+ },
+ "conjunctions": {
+  "title": "Conjunction Watch table",
+  "items": [
+   [
+    "Title and count",
+    "Number of events held in the result file."
+   ],
+   [
+    "Scope sentence",
+    "Objects screened, time window, how many rows are shown and how many slow pairs are left out."
+   ],
+   [
+    "Intelligent Retasking link",
+    "Jumps to the retasking experiment."
+   ],
+   [
+    "How conjunction alerts work",
+    "Fold-out explanation."
+   ],
+   [
+    "Object pair",
+    "The two objects that approach each other."
+   ],
+   [
+    "TCA (UTC)",
+    "Time of Closest Approach."
+   ],
+   [
+    "Miss distance",
+    "Predicted separation at TCA."
+   ],
+   [
+    "Relative velocity",
+    "Speed of one object as seen from the other."
+   ],
+   [
+    "Screening category",
+    "Distance band: High, Medium, Low or Monitor. Not a collision probability."
+   ],
+   [
+    "Event row",
+    "Click to open the alert details and highlight both objects on the globe."
+   ]
+  ]
+ },
+ "alert": {
+  "title": "Alert details for an ordinary pair",
+  "items": [
+   [
+    "Pair names",
+    "The two objects."
+   ],
+   [
+    "Close",
+    "Closes the box and removes the globe highlight. Changing screen does the same."
+   ],
+   [
+    "Four values",
+    "TCA, miss distance, relative velocity and screening category."
+   ],
+   [
+    "No probability statement",
+    "Explains why no collision probability is given."
+   ],
+   [
+    "Why this alert triggered",
+    "The distance threshold that the pair crossed."
+   ],
+   [
+    "Context",
+    "Says whether a retasking replay exists, and warns if the minimum lies at the edge of the window."
+   ]
+  ]
+ },
+ "alertdemo": {
+  "title": "Alert details for the demonstration pair 30802 and 33741",
+  "items": [
+   [
+    "Four values",
+    "This pair is a Medium category crossing."
+   ],
+   [
+    "Replay note",
+    "Only this pair has a retasking replay."
+   ],
+   [
+    "Investigate in Retasking",
+    "Opens the experiment for this pair. The button is hidden for every other pair."
+   ]
+  ]
+ },
+ "rt_overview": {
+  "title": "Intelligent Retasking: the whole screen",
+  "items": [
+   [
+    "Left rail",
+    "Globe, Step 1 scenario controls and the baseline encounter."
+   ],
+   [
+    "Status strip",
+    "Where the experiment currently stands."
+   ],
+   [
+    "Step 2",
+    "Anomaly detection."
+   ],
+   [
+    "Step 3",
+    "Policy choice and action buttons."
+   ],
+   [
+    "Step 4A",
+    "Is each object visible from the ground station?"
+   ],
+   [
+    "Step 4B",
+    "Which object should be observed next, and why."
+   ],
+   [
+    "Step 5",
+    "The latest simulated laser measurement."
+   ],
+   [
+    "Step 6",
+    "How much the uncertainty has shrunk."
+   ],
+   [
+    "Step 7A",
+    "Screening category before and after."
+   ],
+   [
+    "Step 7B",
+    "All four policies compared."
+   ]
+  ]
+ }
+}

@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SANJAYA — Space Domain Awareness</title>
+  <meta name="theme-color" content="#060a10">
+  <link rel="icon" href="data:,">
+  <link href="vendor/fonts/fonts.css" rel="stylesheet">
+  <link href="css/style.css" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/",
+        "satellite.js": "./vendor/satellite.js/dist/satellite.es.js"
+      }
+    }
+  </script>
+</head>
+
+<body>
+  <div class="app-shell" data-view="operational">
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="SANJAYA operations overview">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
+        <span><strong>SANJAYA</strong><small>SPACE DOMAIN AWARENESS</small></span>
+      </a>
+      <nav class="topnav" aria-label="Primary">
+        <button class="nav-item active" data-view="operational" title="Satellite catalogue, globe and conjunction events">Home</button>
+        <button class="nav-item" data-view="catalogue" title="What objects are we tracking?">Object Catalogue</button>
+        <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunction Watch</button>
+        <button class="nav-item" data-view="retasking" title="What should we observe next?">Intelligent Retasking</button>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <button class="nav-item nav-learn" data-view="learn"
+          title="Beginner-friendly platform walkthrough and documentation">Learn SANJAYA</button>
+      </nav>
+      <div class="system-status">
+        <span id="system-status-dot" class="status-dot"></span>
+        <span><small>DATA STATUS</small><strong id="system-status-text">INITIALIZING</strong></span>
+        <span id="demo-mode-badge" class="demo-mode-badge" hidden><b>DEMO MODE</b><i>Sensor data simulated</i></span>
+        <button id="guided-demo-toggle" class="demo-tour-btn" type="button"
+          title="Nine-step guided walkthrough of the SANJAYA workflow">Launch Demo</button>
+        <button id="refresh-data" class="refresh-button" type="button"
+          title="Refresh orbital elements (respects CelesTrak 2-hour policy)">↻ Refresh</button>
+        <span class="utc-clock"><small>UTC</small><strong id="utc-clock">--:--:--</strong></span>
+      </div>
+    </header>
+
+    <main class="command-grid">
+      <aside class="left-panel panel">
+        <div class="panel-heading">
+          <div><span class="eyebrow">ORBITAL CATALOGUE</span>
+            <h1>Objects</h1>
+          </div>
+          <span class="count-badge" id="catalogue-count">0</span>
+        </div>
+
+        <details class="context-guide compact">
+          <summary>What am I looking at?</summary>
+          <div class="context-guide-body">
+            <p><b>What this does:</b> Searchable catalogue of tracked payloads and debris propagated via <abbr
+                class="term-tip"
+                title="Simplified General Perturbations 4 — standard orbital predictor derived from Two-Line / OMM elements.">SGP4</abbr>.
+            </p>
+            <p><b>Metrics:</b> Element freshness shows how old each <abbr class="term-tip"
+                title="Orbit Mean-Elements Message — standardized public orbital summary without uncertainty covariance.">OMM</abbr>
+              record is. Click any row to inspect Keplerian orbit elements and Cartesian vectors.</p>
+          </div>
+        </details>
+
+        <label class="search-box" for="object-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="11" cy="11" r="6.5"></circle>
+            <path d="m16 16 4 4"></path>
+          </svg>
+          <input id="object-search" type="search" placeholder="Name or NORAD ID" autocomplete="off">
+        </label>
+
+        <div class="filter-row" role="group" aria-label="Object category filter">
+          <button class="filter active" data-filter="all">All</button>
+          <button class="filter" data-filter="satellite">Satellite</button>
+          <button class="filter" data-filter="debris">Debris</button>
+          <button class="filter" data-filter="unknown">Unclassified</button>
+        </div>
+
+        <div class="catalogue-stats">
+          <div><span>Propagated</span><strong id="propagated-count">—</strong></div>
+          <div><span>Conjunctions</span><strong id="conjunction-count">—</strong></div>
+          <div><span>Catalogue</span><strong id="omm-count">—</strong></div>
+        </div>
+
+        <div class="object-list-header"><span>Tracked object</span><span>Status</span></div>
+        <div id="object-list" class="object-list" role="listbox" aria-label="Orbital objects"></div>
+        <div id="list-empty" class="empty-inline" hidden>No objects match this view.</div>
+      </aside>
+
+      <section class="globe-region" aria-label="Interactive 3D Earth">
+        <div id="globe-container"></div>
+        <div id="globe-labels" class="globe-labels" aria-hidden="true"></div>
+        <div id="globe-tooltip" class="globe-tooltip" hidden></div>
+        <div id="globe-fallback" class="globe-fallback" hidden>
+          Fallback 3D globe active — Earth GLB model failed to load
+        </div>
+        <div id="globe-loading" class="globe-loading">
+          <span class="loader-ring"></span>
+          <strong id="globe-loading-title">Establishing geospatial view</strong>
+          <small id="globe-loading-detail">Loading 3D Earth model &amp; telemetry</small>
+        </div>
+
+        <div class="globe-toolbar">
+          <button id="zoom-in" class="icon-button" title="Zoom in" aria-label="Zoom in">+</button>
+          <button id="zoom-out" class="icon-button" title="Zoom out" aria-label="Zoom out">−</button>
+          <button id="reset-view" class="icon-button" title="Reset Earth view" aria-label="Reset Earth view">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 12a8 8 0 1 0 2.34-5.66L4 8.68M4 4v4.68h4.68"></path>
+            </svg>
+          </button>
+          <button id="toggle-orbit" class="icon-button active" title="Show/hide selected orbit path"
+            aria-label="Show/hide selected orbit path">
+            <svg viewBox="0 0 24 24">
+              <ellipse cx="12" cy="12" rx="9" ry="4.5" transform="rotate(-24 12 12)"></ellipse>
+              <circle cx="17.5" cy="8" r="1.8" fill="currentColor"></circle>
+            </svg>
+          </button>
+          <button id="toggle-labels" class="icon-button"
+            title="Toggle all object labels (selected & hover always shown)" aria-label="Toggle all object labels">
+            <svg viewBox="0 0 24 24">
+              <path d="M5 7h14M5 12h10M5 17h7"></path>
+            </svg>
+          </button>
+        </div>
+
+        <div class="globe-meta">
+          <span><i class="meta-dot cyan"></i><b>SGP4 PREDICTED</b></span>
+          <span id="globe-epoch">Epoch —</span>
+          <span id="globe-freshness">Freshness —</span>
+          <label class="orbit-window-control" for="orbit-window" title="SGP4 orbit prediction interval">
+            <b>WINDOW</b>
+            <select id="orbit-window" aria-label="Orbit prediction window">
+              <option value="1_orbit" selected>1 Orbit</option>
+              <option value="2_orbits">2 Orbits</option>
+              <option value="6_hours">6 Hours</option>
+              <option value="12_hours">12 Hours</option>
+            </select>
+          </label>
+          <button id="freshness-toggle" class="meta-action" type="button" aria-expanded="false"
+            aria-controls="freshness-panel">Timestamps</button>
+        </div>
+
+        <aside id="freshness-panel" class="freshness-panel" hidden aria-label="Orbital data freshness and sources">
+          <div class="freshness-panel-head">
+            <span>DATA FRESHNESS &amp; SOURCES</span>
+            <strong id="freshness-badge" class="freshness-badge">—</strong>
+          </div>
+          <dl class="freshness-grid">
+            <div>
+              <dt>LAST PROVIDER RETRIEVAL</dt>
+              <dd id="freshness-retrieval">—</dd>
+            </div>
+            <div>
+              <dt>NEWEST ELEMENT EPOCH</dt>
+              <dd id="freshness-element-epoch">—</dd>
+            </div>
+            <div>
+              <dt>LAST SGP4 PROPAGATION</dt>
+              <dd id="freshness-propagation">—</dd>
+            </div>
+            <div>
+              <dt>CONJUNCTION SCREENING</dt>
+              <dd id="freshness-screening">—</dd>
+            </div>
+          </dl>
+          <div id="freshness-sources" class="freshness-sources"></div>
+          <p id="freshness-note" class="freshness-note">SGP4 predicted positions derived from OMM elements — not live
+            sensor observations.</p>
+        </aside>
+
+        <div class="legend">
+          <span><i class="legend-swatch satellite"></i>Propagated</span>
+          <span><i class="legend-swatch debris"></i>Debris source</span>
+          <span><i class="legend-swatch unknown"></i>Unclassified</span>
+          <span><i class="legend-swatch event"></i>Conjunction</span>
+        </div>
+
+        <div class="globe-credits" aria-label="3D Earth model credits">
+          <span>3D Earth:</span>
+          <a href="https://sketchfab.com/3d-models/earth-41fc80d85dfd480281f21b74b2de2faa" target="_blank"
+            rel="noopener noreferrer">Earth</a>
+          <span>by</span>
+          <a href="https://sketchfab.com/shooter24994" target="_blank" rel="noopener noreferrer">Akshat</a>
+          <span>·</span>
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+        </div>
+      </section>
+
+      <aside class="right-panel panel">
+        <div class="panel-heading selected-heading">
+          <div><span class="eyebrow">SELECTED OBJECT</span>
+            <h2 id="selected-name">No object selected</h2>
+          </div>
+          <span id="object-category" class="category-tag unknown">UNCLASSIFIED</span>
+        </div>
+
+        <div id="selected-empty" class="selected-empty">
+          <div class="crosshair"><i></i><i></i></div>
+          <p>Select an orbital object to inspect its telemetry and projected trajectory.</p>
+        </div>
+
+        <div id="selected-content" hidden>
+          <dl class="identity-grid">
+            <div>
+              <dt>NORAD ID</dt>
+              <dd id="selected-norad">—</dd>
+            </div>
+            <div>
+              <dt>INTERNATIONAL ID</dt>
+              <dd id="selected-intldes">—</dd>
+            </div>
+            <div>
+              <dt>ELEMENT EPOCH</dt>
+              <dd id="selected-epoch">—</dd>
+            </div>
+            <div>
+              <dt>ELEMENT STATUS</dt>
+              <dd id="selected-object-freshness">—</dd>
+            </div>
+          </dl>
+
+          <section class="detail-section">
+            <div class="section-label"><span>Orbital elements</span><small>OMM / SGP4</small></div>
+            <div class="orbital-grid">
+              <div><span>ALTITUDE</span><strong id="orb-altitude">—</strong></div>
+              <div><span>PERIOD</span><strong id="orb-period">—</strong></div>
+              <div><span>INCLINATION</span><strong id="orb-inclination">—</strong></div>
+              <div><span>ECCENTRICITY</span><strong id="orb-eccentricity">—</strong></div>
+            </div>
+          </section>
+
+          <section class="detail-section">
+            <div class="section-label"><span>Position</span><small>KM</small></div>
+            <div class="vector-grid">
+              <div><span>X</span><strong id="pos-x">—</strong></div>
+              <div><span>Y</span><strong id="pos-y">—</strong></div>
+              <div><span>Z</span><strong id="pos-z">—</strong></div>
+            </div>
+          </section>
+
+          <section class="detail-section">
+            <div class="section-label"><span>Velocity</span><small>KM/S</small></div>
+            <div class="vector-grid">
+              <div><span>X</span><strong id="vel-x">—</strong></div>
+              <div><span>Y</span><strong id="vel-y">—</strong></div>
+              <div><span>Z</span><strong id="vel-z">—</strong></div>
+            </div>
+          </section>
+
+          <section class="detail-section">
+            <div class="section-label"><span>Source</span></div>
+            <div id="source-groups" class="source-groups">No source metadata</div>
+          </section>
+        </div>
+      </aside>
+
+      <section class="conjunction-panel panel">
+        <div class="events-header">
+          <div>
+            <span class="eyebrow">CONJUNCTION WATCH</span>
+            <h2>Conjunction events <span id="events-count">0</span></h2>
+          </div>
+          <p>Prioritized close approaches ranked by <abbr class="term-tip"
+              title="Time of Closest Approach — the predicted instant when two orbital objects reach minimum separation.">TCA</abbr>
+            <abbr class="term-tip"
+              title="Predicted center-to-center distance between two objects at TCA using nominal trajectories.">miss
+              distance</abbr>. <b>Pc unavailable:</b> public OMM records contain no covariance.
+          </p>
+          <p id="events-scope"></p>
+          <button id="open-retasking-demo" class="inline-demo-link" type="button">Intelligent Retasking →</button>
+        </div>
+
+        <details class="context-guide conjunction-guide">
+          <summary>What am I looking at? · How conjunction alerts work</summary>
+          <div class="context-guide-body">
+            <p><b>What this does:</b> Screens every pair in the loaded catalogue over a 4-hour window and reports
+              fast crossings that come within 10 km, with the minimum separation at
+              <abbr class="term-tip" title="Time of Closest Approach">TCA</abbr>. Pairs moving below 1 km/s relative
+              to each other (docked, formation-flying or slow approaches) are stored separately and not listed.</p>
+            <p><b>Why it matters:</b> Crossing debris encounters leave narrow windows to gather follow-up tracking
+              before closest approach.</p>
+            <p><b>What to do next:</b> Click any alert row to inspect why it was listed. <b>Intelligent Retasking</b>
+              is a simulated replay of one pair (NORAD 30802 and 33741), not of every alert.</p>
+          </div>
+        </details>
+
+        <div class="events-table-wrap">
+          <table class="events-table">
+            <thead>
+              <tr>
+                <th>Object pair</th>
+                <th><abbr class="term-tip" title="Time of Closest Approach in UTC">TCA (UTC)</abbr></th>
+                <th><abbr class="term-tip" title="Minimum predicted separation between nominal orbits at TCA">Miss
+                    distance</abbr></th>
+                <th>Relative velocity</th>
+                <th>Screening category</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="events-body"></tbody>
+          </table>
+          <div id="events-empty" class="events-empty" hidden>No conjunction events in the current data.</div>
+        </div>
+
+        <aside id="event-detail" class="event-detail" hidden>
+          <div class="event-detail-heading">
+            <div><span class="eyebrow">ALERT DETAILS</span>
+              <h3 id="event-detail-title">Object pair</h3>
+            </div>
+            <button id="close-event-detail" class="close-button" aria-label="Close event detail">×</button>
+          </div>
+          <div id="event-objects-identity" class="event-objects-identity"></div>
+          <div class="event-detail-grid">
+            <div><span>TCA</span><strong id="event-tca">—</strong></div>
+            <div><span>Miss distance</span><strong id="event-miss">—</strong></div>
+            <div><span>Relative velocity</span><strong id="event-relative">—</strong></div>
+            <div><span>Screening category</span><strong id="event-risk">—</strong></div>
+          </div>
+          <p id="event-explanation">Prototype screening category only. No collision probability was calculated.</p>
+          <p id="event-alert-why" class="event-why-box"></p>
+          <p id="event-context"></p>
+          <div class="event-detail-actions">
+            <button id="investigate-in-retasking" class="inline-demo-link" type="button">Investigate in Retasking
+              →</button>
+          </div>
+        </aside>
+      </section>
+
+      <aside id="retasking-rail" class="retasking-rail panel" hidden
+        aria-label="Retasking scenario configuration and conjunction baseline">
+        <section class="rt-rail-section">
+          <div class="section-label">
+            <span><b class="step-tag">STEP 1</b> SELECT SCENARIO</span>
+            <span class="sim-pill">SIMULATED</span>
+          </div>
+          <div class="rt-field-grid">
+            <label class="rt-field">
+              <span>Scenario Preset</span>
+              <select id="rt-preset">
+                <option value="manoeuvre_b" selected>Velocity change test: 33741 (+5 m/s I)</option>
+                <option value="no_manoeuvre">No-Change Control (0 m/s)</option>
+                <option value="manoeuvre_a_radial">Velocity change test: 30802 (+25 m/s R)</option>
+                <option value="custom">Custom Parameters</option>
+              </select>
+            </label>
+          </div>
+          <details class="rt-advanced">
+            <summary>Advanced scenario parameters</summary>
+            <div class="rt-field-grid rt-adv-grid">
+              <label class="rt-field">
+                <span>Target Object</span>
+                <select id="rt-manoeuvre-object">
+                  <option value="object_b" selected>33741 (Object B)</option>
+                  <option value="object_a">30802 (Object A)</option>
+                  <option value="none">None (Control)</option>
+                </select>
+              </label>
+              <label class="rt-field">
+                <span>RIC Axis</span>
+                <select id="rt-ric-direction">
+                  <option value="I" selected>In-Track (I)</option>
+                  <option value="R">Radial (R)</option>
+                  <option value="C">Cross-Track (C)</option>
+                </select>
+              </label>
+              <label class="rt-field">
+                <span>Delta-V (m/s)</span>
+                <input id="rt-delta-v" type="number" step="0.5" min="0" max="50" value="5">
+              </label>
+              <label class="rt-field">
+                <span>Seed</span>
+                <input id="rt-seed" type="number" step="1" min="0" value="72000">
+              </label>
+              <label class="rt-field">
+                <span>Trial</span>
+                <input id="rt-trial" type="number" step="1" min="0" max="99" value="1">
+              </label>
+              <label class="rt-field">
+                <span>Obs Budget</span>
+                <input id="rt-budget" type="number" step="1" min="0" max="9" value="6">
+              </label>
+            </div>
+          </details>
+          <div class="rt-rail-actions">
+            <button id="rt-reset-btn" class="rt-btn secondary" type="button">Reset / Replay Scenario</button>
+          </div>
+        </section>
+
+        <section id="rt-conjunction-panel" class="rt-rail-section">
+          <div class="section-label">
+            <span>BASELINE ENCOUNTER</span>
+            <small id="rt-pair-badge">—</small>
+          </div>
+          <div class="rt-pair-title" id="rt-pair-names">Loading encounter…</div>
+          <dl class="rt-kv-list">
+            <div>
+              <dt><abbr class="term-tip" title="Time of Closest Approach">TCA (UTC)</abbr></dt>
+              <dd id="rt-tca-utc">—</dd>
+            </div>
+            <div>
+              <dt><abbr class="term-tip" title="Baseline orbit prediction from OMM catalogue elements">SGP4 OMM
+                  Screening (Propagated)</abbr></dt>
+              <dd id="rt-sgp4-miss">—</dd>
+            </div>
+            <div>
+              <dt>Cowell+J2 Nominal (Propagated)</dt>
+              <dd id="rt-cowell-miss">—</dd>
+            </div>
+            <div>
+              <dt>Current EKF Estimate (Simulated)</dt>
+              <dd id="rt-ekf-miss">—</dd>
+            </div>
+          </dl>
+          <p class="rt-provenance-note" id="rt-baseline-note">SGP4 predicted positions from OMM elements — not live
+            sensor observations. No operational Pc claimed.</p>
+        </section>
+      </aside>
+
+      <section id="retasking-workspace" class="retasking-workspace panel" hidden
+        aria-label="Intelligent Sensor Retasking Mission Control">
+        <div id="rt-mission-status" class="rt-status-strip">
+          <div class="rt-status-primary">
+            <span class="sim-pill">SIMULATED EXPERIMENT</span>
+            <span id="rt-workflow-status" class="rt-state-chip">INITIALIZING</span>
+            <span id="rt-slot-status" class="rt-mono-stat">Slot — / —</span>
+            <span id="rt-budget-status" class="rt-mono-stat">Obs — / —</span>
+            <span id="rt-active-policy-pill" class="rt-mono-stat cyan">Policy: —</span>
+          </div>
+          <p id="rt-error-banner" class="rt-error-banner" hidden></p>
+        </div>
+
+        <details class="context-guide rt-guide">
+          <summary>What am I looking at? · 7-step sensor retasking workflow</summary>
+          <div class="context-guide-body">
+            <p><b>Core idea:</b> &ldquo;We don&rsquo;t spend sensor time on certainty. We spend it on decisions.&rdquo;
+              Rather than guessing blindly, SANJAYA selects the object whose simulated range measurement will most
+              reduce 3D screening ambiguity (<abbr class="term-tip"
+                title="Expected Information Gain: expected reduction in 3D conjunction risk-band entropy from an observation.">EIG</abbr>).
+            </p>
+            <p><b>Follow Steps 1–7 below:</b> (1) Pick scenario on the left → (2) Check causal <abbr class="term-tip"
+                title="Normalized Innovation Squared: statistical measure of whether actual measurements match predicted orbit.">NIS</abbr>
+              anomaly status → (3) Choose policy → (4) Verify Almaty line-of-sight &amp; recommended object → (5)
+              Execute simulated LiDAR → (6) Inspect EKF uncertainty drop → (7) Check updated screening category &amp;
+              4-policy benchmark.</p>
+          </div>
+        </details>
+
+        <article id="rt-anomaly-panel" class="rt-module rt-module-wide">
+          <div class="rt-module-head">
+            <div><span class="eyebrow"><b class="step-tag">STEP 2</b> DETECT ANOMALY (STAGE 2A)</span>
+              <h3>Causal <abbr class="term-tip"
+                  title="Normalized Innovation Squared — normalized measurement residual statistic against predicted orbit covariance.">NIS</abbr>
+                Pre-Pass Screening</h3>
+            </div>
+            <span id="rt-anomaly-threshold" class="rt-chip">χ² Thr —</span>
+          </div>
+          <div id="rt-anomaly-objects" class="rt-two-col"></div>
+          <p class="rt-footnote">Causal separation enforced: detector outputs inflate a <abbr class="term-tip"
+              title="Radial / In-Track / Cross-Track orbital frame uncertainty matrix.">RIC covariance</abbr>
+            velocity-change prior once if flagged; hidden delta-V never leaks into policy scoring.</p>
+          <p class="rt-footnote">Input: separate SIMULATED 3D position fixes for both objects (150 m 1-sigma, every
+            60 s over 0-1500 s). They are not Almaty observations, use no observation budget, and are not fed to the
+            EKF. Both objects are debris, so an injected velocity change is a test stimulus.</p>
+        </article>
+
+        <div class="rt-control-bar">
+          <div class="rt-policy-group" role="group" aria-label="Retasking policy selection">
+            <span class="eyebrow"><b class="step-tag">STEP 3</b> CHOOSE OBSERVATION POLICY</span>
+            <div id="rt-policy-buttons" class="rt-policy-buttons">
+              <button class="rt-policy-btn" data-policy="CATALOGUE_ONLY" type="button"
+                title="No new sensor observations">CATALOGUE_ONLY</button>
+              <button class="rt-policy-btn" data-policy="ROUND_ROBIN" type="button"
+                title="Alternate between visible targets">ROUND_ROBIN</button>
+              <button class="rt-policy-btn" data-policy="UNCERTAINTY_ONLY" type="button"
+                title="Pick object with largest local position spread Tr(P)">UNCERTAINTY_ONLY</button>
+              <button class="rt-policy-btn active" data-policy="DECISION_IMPACT" type="button"
+                title="Maximize expected 3D risk-category entropy reduction (EIG)">DECISION_IMPACT</button>
+            </div>
+          </div>
+          <div class="rt-exec-col">
+            <div class="rt-exec-group">
+              <button id="rt-observe-btn" class="rt-btn primary" type="button">Execute Next Observation</button>
+              <button id="rt-compare-trial-btn" class="rt-btn secondary" type="button">Compare Policies (1 Trial)</button>
+              <button id="rt-compare-mc-btn" class="rt-btn secondary" type="button">Compare 8-Trial MC</button>
+            </div>
+            <div id="rt-compare-feedback-row" class="rt-compare-feedback-row" hidden>
+              <span id="rt-compare-feedback" class="rt-compare-feedback" aria-live="polite"></span>
+              <button id="rt-view-compare-btn" class="rt-link-btn" type="button" hidden>View Step 7B ↓</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="rt-grid">
+          <article id="rt-station-panel" class="rt-module">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 4A</b> ALMATY STATION VISIBILITY</span>
+                <h3>Line-of-Sight &amp; Horizon Mask</h3>
+              </div>
+              <span id="rt-station-coords" class="rt-chip">43.22°N 76.85°E · ≥15°</span>
+            </div>
+            <div id="rt-visibility-objects" class="rt-two-col"></div>
+            <p id="rt-visibility-note" class="rt-footnote">Awaiting station geometry evaluation.</p>
+          </article>
+
+          <article id="rt-retasking-panel" class="rt-module">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 4B</b> RECOMMEND NEXT OBJECT</span>
+                <h3><abbr class="term-tip"
+                    title="Expected Information Gain in Shannon nats across 3D risk categories.">EIG</abbr> Policy
+                  Target Rationale</h3>
+              </div>
+              <span id="rt-rec-target-badge" class="rt-chip cyan">—</span>
+            </div>
+            <p id="rt-rec-reason" class="rt-reason-box">Loading policy recommendation…</p>
+            <div id="rt-candidate-bars" class="rt-bars-container"></div>
+          </article>
+
+          <article id="rt-lidar-panel" class="rt-module">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 5</b> SIMULATED LIDAR &amp; EKF UPDATE</span>
+                <h3>Two-Way Range &amp; <abbr class="term-tip"
+                    title="Numerically stable covariance update form preserving matrix symmetry and positive semidefiniteness (PSD).">Joseph
+                    EKF</abbr></h3>
+              </div>
+              <span class="sim-pill">SIMULATED · 10 m σ</span>
+            </div>
+            <div id="rt-last-obs-summary" class="rt-kv-grid">
+              <div class="rt-empty-msg">Click <b>Execute Next Observation</b> above to record one simulated LiDAR
+                measurement.</div>
+            </div>
+            <details class="rt-log-details">
+              <summary>Observation log &amp; raw measurement innovations</summary>
+              <div class="rt-log-wrap">
+                <table class="rt-table">
+                  <thead>
+                    <tr>
+                      <th>Slot</th>
+                      <th>Offset</th>
+                      <th>Target</th>
+                      <th>Sim Range (km)</th>
+                      <th>Innov (km)</th>
+                      <th>NIS</th>
+                      <th>Pos RSS (Pre → Post)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rt-obs-log-body"></tbody>
+                </table>
+              </div>
+            </details>
+          </article>
+
+          <article id="rt-uncertainty-panel" class="rt-module">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 6</b> UPDATE ORBITAL UNCERTAINTY</span>
+                <h3>Pre vs Post TCA Uncertainty (<abbr class="term-tip"
+                    title="Positive Semidefinite — guarantees valid physical variances with non-negative eigenvalues.">PSD</abbr>)
+                </h3>
+              </div>
+              <span id="rt-psd-badge" class="rt-chip">PSD —</span>
+            </div>
+            <div id="rt-uncertainty-bars" class="rt-bars-container"></div>
+          </article>
+
+          <article id="rt-decision-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 7A</b> REASSESS SCREENING</span>
+                <h3>Before vs After 3D Classification</h3>
+              </div>
+              <span id="rt-band-shift-badge" class="rt-chip">—</span>
+            </div>
+            <div id="rt-decision-comparison" class="rt-decision-box"></div>
+            <p class="rt-footnote">Prototype 3D Rao-Blackwellized Sobol risk-band distribution (&lt;1 / 1–5 / 5–25 /
+              &gt;25 km). Not valid collision probability (Pc); no autonomous collision avoidance.</p>
+          </article>
+
+          <article id="rt-comparison-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">STEP 7B</b> COMPARE ALL 4 POLICIES</span>
+                <h3>Controlled Policy Benchmark</h3>
+              </div>
+              <span id="rt-compare-mode-badge" class="rt-chip">—</span>
+            </div>
+            <p id="rt-compare-error" class="rt-error-banner" hidden></p>
+            <div class="rt-log-wrap">
+              <table class="rt-table rt-compare-table">
+                <thead>
+                  <tr>
+                    <th>Policy</th>
+                    <th>Classification / Accuracy</th>
+                    <th>Miss Abs Error (km)</th>
+                    <th>TCA σ_miss (km)</th>
+                    <th>TCA Entropy (nats)</th>
+                    <th>Obs (Total · 30802 / 33741 Allocation)</th>
+                  </tr>
+                </thead>
+                <tbody id="rt-compare-body"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="learn-workspace" class="learn-workspace panel" hidden aria-label="Learn SANJAYA Educational Mode">
+      </section>
+    </main>
+
+    <aside id="guided-tour-dock" class="guided-tour-dock" hidden aria-label="Guided walkthrough">
+      <div class="tour-head">
+        <div>
+          <span id="tour-step-badge" class="rt-badge ok">STEP 1 / 9</span>
+          <h3 id="tour-title">Guided Demo</h3>
+        </div>
+        <button id="tour-close" class="close-button" type="button" aria-label="Exit Demo">×</button>
+      </div>
+      <div class="tour-body">
+        <p><strong>What is happening:</strong> <span id="tour-happening"></span></p>
+        <p><strong>Why:</strong> <span id="tour-why"></span></p>
+        <p><strong>What to observe:</strong> <span id="tour-observe"></span></p>
+        <p class="tour-action-row"><strong>Next action:</strong> <span id="tour-action"></span></p>
+      </div>
+      <div class="tour-footer">
+        <button id="tour-prev" class="rt-btn secondary" type="button">← Previous</button>
+        <button id="tour-next" class="rt-btn primary" type="button">Next Step →</button>
+      </div>
+    </aside>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+
+</html>

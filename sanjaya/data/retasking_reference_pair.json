@@ -1,0 +1,64 @@
+{
+  "metadata": {
+    "purpose": "Deterministic Stage 2A/2B/2C controlled retasking reference pair (NORAD 30802 / 33741 at 2026-12-07T17:00:00Z). Kept separate from data/omm_catalogue.json so live CelesTrak catalogue refreshes do not shift calibrated simulation baselines.",
+    "source_commit": "e95bde2",
+    "source_path": "data/omm_catalogue.json",
+    "screening_anchor_utc": "2026-12-07T17:00:00Z",
+    "original_epochs": {
+      "30802": "2026-12-07T05:25:59.297664",
+      "33741": "2026-12-07T04:39:10.372320"
+    },
+    "expected_baseline_reference": {
+      "sgp4_screening_miss_km": 3.396009,
+      "cowell_j2_nominal_miss_km": 3.412569
+    }
+  },
+  "records": [
+    {
+      "OBJECT_NAME": "FENGYUN 1C DEB",
+      "OBJECT_ID": "1999-025AUL",
+      "EPOCH": "2026-12-07T05:25:59.297664",
+      "MEAN_MOTION": 14.35158316,
+      "ECCENTRICITY": 0.00177336,
+      "INCLINATION": 98.8345,
+      "RA_OF_ASC_NODE": 80.6446,
+      "ARG_OF_PERICENTER": 67.4984,
+      "MEAN_ANOMALY": 322.7641,
+      "EPHEMERIS_TYPE": 0,
+      "CLASSIFICATION_TYPE": "U",
+      "NORAD_CAT_ID": 30802,
+      "ELEMENT_SET_NO": 999,
+      "REV_AT_EPOCH": 2353,
+      "BSTAR": 0.0014177626,
+      "MEAN_MOTION_DOT": 4.013e-05,
+      "MEAN_MOTION_DDOT": 0,
+      "OBJECT_TYPE": "UNKNOWN",
+      "SOURCE_GROUPS": [
+        "fengyun-1c-debris"
+      ]
+    },
+    {
+      "OBJECT_NAME": "FENGYUN 1C DEB",
+      "OBJECT_ID": "1999-025DJE",
+      "EPOCH": "2026-12-07T04:39:10.372320",
+      "MEAN_MOTION": 14.1203554,
+      "ECCENTRICITY": 0.0122499,
+      "INCLINATION": 98.558,
+      "RA_OF_ASC_NODE": 243.2008,
+      "ARG_OF_PERICENTER": 143.6335,
+      "MEAN_ANOMALY": 217.3239,
+      "EPHEMERIS_TYPE": 0,
+      "CLASSIFICATION_TYPE": "U",
+      "NORAD_CAT_ID": 33741,
+      "ELEMENT_SET_NO": 999,
+      "REV_AT_EPOCH": 61932,
+      "BSTAR": 0.0013001,
+      "MEAN_MOTION_DOT": 2.516e-05,
+      "MEAN_MOTION_DDOT": 0,
+      "OBJECT_TYPE": "UNKNOWN",
+      "SOURCE_GROUPS": [
+        "fengyun-1c-debris"
+      ]
+    }
+  ]
+}

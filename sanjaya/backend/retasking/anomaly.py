@@ -1,0 +1,1030 @@
+"""Milestone 2A: Controlled orbital anomaly injection and residual-based detection.
+
+IMPORTANT SCIENTIFIC DISCLAIMERS:
+- All trajectories, covariance matrices, tracking measurements, anomalies, and
+  detections in this module are explicitly SIMULATED.
+- Nominal prediction uses unperturbed anchor x0 with Cowell two-body + J2.
+- Calibrated Monte Carlo truth draws initial state errors dx0 ~ N(0, P0) from
+  SIMULATED_BASELINE_COVARIANCE and propagates (x0 + dx0) under the same Cowell+J2
+  dynamics; nominal estimator does NOT receive dx0.
+- Synthetic observations add measurement noise eta_k ~ N(0, R) onto true states.
+- Does NOT use SGP4-vs-Cowell mismatch as an anomaly signal.
+- Does NOT claim real LiDAR observations, EKF measurement updates, or operational
+  anomaly detection.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import numpy as np
+from scipy.integrate import solve_ivp
+from scipy.stats import chi2
+
+from backend.orbital.propagator import parse_epoch
+from backend.retasking.scenario import (
+    DEFAULT_RETASKING_ARC_MINUTES,
+    DEFAULT_SCENARIO_NORADS,
+    DEFAULT_SCREEN_START_UTC,
+    _cowell_j2_rhs,
+    select_crossing_scenario,
+)
+from backend.retasking.uncertainty import (
+    SimulatedCovarianceModel,
+    ric_to_teme_matrix,
+    teme_to_ric_matrix,
+    transform_cov_ric_to_teme,
+)
+from backend.screening.conjunction import initialize_satellite, propagate_satrec
+
+
+SIMULATED_LABEL = "SIMULATED"
+DEFAULT_RTOL = 1e-12
+DEFAULT_ATOL = 1e-14
+# Empirical 99th percentile of max_persistent_nis (3 consecutive crossings over 30-min / 60s cadence)
+# calibrated from 1,000 independent null trials (base_seed=10000, NORAD 30802, baseline profile, meas_sigma=0.15 km).
+DEFAULT_WINDOW_CALIBRATED_NIS_THRESHOLD = 13.145249016523827
+
+_RIC_AXIS_MAP: dict[str, tuple[str, np.ndarray]] = {
+    "R": ("R", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+    "RADIAL": ("R", np.array([1.0, 0.0, 0.0], dtype=np.float64)),
+    "I": ("I", np.array([0.0, 1.0, 0.0], dtype=np.float64)),
+    "IN-TRACK": ("I", np.array([0.0, 1.0, 0.0], dtype=np.float64)),
+    "IN_TRACK": ("I", np.array([0.0, 1.0, 0.0], dtype=np.float64)),
+    "C": ("C", np.array([0.0, 0.0, 1.0], dtype=np.float64)),
+    "CROSS-TRACK": ("C", np.array([0.0, 0.0, 1.0], dtype=np.float64)),
+    "CROSS_TRACK": ("C", np.array([0.0, 0.0, 1.0], dtype=np.float64)),
+}
+
+
+def normalize_ric_direction(direction: str) -> tuple[str, np.ndarray]:
+    """Normalize a RIC direction specification to ('R'|'I'|'C', unit_vector)."""
+    key = str(direction).strip().upper()
+    if key not in _RIC_AXIS_MAP:
+        raise ValueError(f"Unsupported RIC direction {direction!r}; expected R, I, or C")
+    code, unit = _RIC_AXIS_MAP[key]
+    return code, unit.copy()
+
+
+def propagate_cowell_j2_grid(
+    state_6d: np.ndarray | list[float],
+    eval_seconds: np.ndarray | list[float],
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
+) -> np.ndarray:
+    """Integrate 6D TEME state under Cowell+J2 over non-decreasing relative seconds."""
+    y0 = np.asarray(state_6d, dtype=np.float64)
+    if y0.shape != (6,):
+        raise ValueError("state_6d must have shape (6,)")
+    t_eval = np.asarray(eval_seconds, dtype=np.float64)
+    if t_eval.ndim != 1 or len(t_eval) == 0:
+        raise ValueError("eval_seconds must be a non-empty 1D array")
+    if np.any(np.diff(t_eval) < -1e-12):
+        raise ValueError("eval_seconds must be non-decreasing")
+
+    t_start = float(t_eval[0])
+    t_end = float(t_eval[-1])
+    if abs(t_end - t_start) < 1e-12:
+        return np.repeat(y0[None, :], len(t_eval), axis=0)
+
+    sol = solve_ivp(
+        _cowell_j2_rhs,
+        (t_start, t_end),
+        y0,
+        method="DOP853",
+        t_eval=t_eval,
+        rtol=rtol,
+        atol=atol,
+    )
+    if not sol.success:
+        raise RuntimeError(f"Cowell+J2 grid integration failed: {sol.message}")
+    return sol.y.T.copy()
+
+
+def compute_stm_grid(
+    state0_teme: np.ndarray | list[float],
+    eval_seconds: np.ndarray | list[float],
+    delta_pos_km: float = 0.005,
+    delta_vel_km_s: float = 5e-6,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute nominal states (N, 6) and central-difference STMs Phi(t_k, t_0) (N, 6, 6)."""
+    x0 = np.asarray(state0_teme, dtype=np.float64)
+    t_eval = np.asarray(eval_seconds, dtype=np.float64)
+    states_nom = propagate_cowell_j2_grid(x0, t_eval, rtol=rtol, atol=atol)
+
+    n = len(t_eval)
+    phis = np.zeros((n, 6, 6), dtype=np.float64)
+    deltas = [float(delta_pos_km)] * 3 + [float(delta_vel_km_s)] * 3
+
+    for col, eps in enumerate(deltas):
+        e_col = np.zeros(6, dtype=np.float64)
+        e_col[col] = eps
+        x_plus = propagate_cowell_j2_grid(x0 + e_col, t_eval, rtol=rtol, atol=atol)
+        x_minus = propagate_cowell_j2_grid(x0 - e_col, t_eval, rtol=rtol, atol=atol)
+        phis[:, :, col] = (x_plus - x_minus) / (2.0 * eps)
+
+    # Ensure exact identity at t_0 if eval_seconds[0] == 0
+    if abs(float(t_eval[0])) < 1e-12:
+        phis[0] = np.eye(6, dtype=np.float64)
+    return states_nom, phis
+
+
+def simulate_truth_with_impulse(
+    state0_teme: np.ndarray | list[float],
+    eval_seconds: np.ndarray | list[float],
+    injection_offset_seconds: float,
+    ric_direction: str = "I",
+    delta_v_km_s: float = 0.0,
+    rtol: float = DEFAULT_RTOL,
+    atol: float = DEFAULT_ATOL,
+) -> dict[str, Any]:
+    """Integrate simulated truth over eval_seconds with an optional RIC velocity impulse
+    applied strictly to inertial velocity in the instantaneous RIC basis at t_inj.
+    """
+    x0 = np.asarray(state0_teme, dtype=np.float64)
+    t_eval = np.asarray(eval_seconds, dtype=np.float64)
+    dir_code, dir_unit = normalize_ric_direction(ric_direction)
+    dv_mag = float(delta_v_km_s)
+    t_inj = float(injection_offset_seconds)
+    if t_inj < float(t_eval[0]) - 1e-12 or t_inj > float(t_eval[-1]) + 1e-12:
+        raise ValueError("injection_offset_seconds must fall within [eval_seconds[0], eval_seconds[-1]]")
+
+    if abs(dv_mag) == 0.0:
+        states_true = propagate_cowell_j2_grid(x0, t_eval, rtol=rtol, atol=atol)
+        nearest_idx = int(np.argmin(np.abs(t_eval - t_inj)))
+        if abs(float(t_eval[nearest_idx]) - t_inj) <= 1e-9:
+            x_inj_pre = states_true[nearest_idx].copy()
+        else:
+            x_inj_pre = propagate_cowell_j2_grid(x0, [float(t_eval[0]), t_inj], rtol=rtol, atol=atol)[-1]
+        return {
+            "states_true": states_true,
+            "ric_direction": dir_code,
+            "delta_v_km_s": 0.0,
+            "delta_v_ric_km_s": np.zeros(3, dtype=np.float64),
+            "delta_v_teme_km_s": np.zeros(3, dtype=np.float64),
+            "injection_state_pre_teme": x_inj_pre,
+            "injection_state_post_teme": x_inj_pre.copy(),
+        }
+
+    # Integrate pre-impulse leg up to t_inj together with any grid points <= t_inj
+    pre_mask = t_eval <= (t_inj + 1e-12)
+    pre_times = t_eval[pre_mask]
+    need_inj_point = len(pre_times) == 0 or abs(float(pre_times[-1]) - t_inj) > 1e-9
+    pre_query = np.append(pre_times, t_inj) if need_inj_point else pre_times
+    pre_sol = propagate_cowell_j2_grid(x0, pre_query, rtol=rtol, atol=atol)
+
+    x_inj_pre = pre_sol[-1].copy()
+    q_ric_to_teme = ric_to_teme_matrix(x_inj_pre[:3], x_inj_pre[3:])
+    dv_ric = dv_mag * dir_unit
+    dv_teme = q_ric_to_teme @ dv_ric
+    x_inj_post = x_inj_pre.copy()
+    x_inj_post[3:] += dv_teme
+
+    states_true = np.zeros((len(t_eval), 6), dtype=np.float64)
+    if np.any(pre_mask):
+        states_true[pre_mask] = pre_sol[: len(pre_times)]
+
+    post_mask = ~pre_mask
+    if np.any(post_mask):
+        post_times = t_eval[post_mask]
+        post_query = np.concatenate(([t_inj], post_times))
+        post_sol = propagate_cowell_j2_grid(x_inj_post, post_query, rtol=rtol, atol=atol)
+        states_true[post_mask] = post_sol[1:]
+
+    return {
+        "states_true": states_true,
+        "ric_direction": dir_code,
+        "delta_v_km_s": dv_mag,
+        "delta_v_ric_km_s": dv_ric,
+        "delta_v_teme_km_s": dv_teme,
+        "injection_state_pre_teme": x_inj_pre,
+        "injection_state_post_teme": x_inj_post,
+    }
+
+
+def chi2_nis_threshold(dof: int = 3, false_alarm_prob: float = 0.01) -> float:
+    """Return the chi-square NIS threshold for measurement DOF and false-alarm probability alpha."""
+    if int(dof) < 1:
+        raise ValueError("dof must be >= 1")
+    alpha = float(false_alarm_prob)
+    if not (0.0 < alpha < 1.0):
+        raise ValueError("false_alarm_prob must lie strictly in (0, 1)")
+    return float(chi2.ppf(1.0 - alpha, df=int(dof)))
+
+
+def wilson_confidence_interval(successes: int, total: int, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Compute binomial proportion 95% Wilson score confidence interval (lo, hi)."""
+    if int(total) <= 0:
+        return (0.0, 1.0)
+    n = float(total)
+    p = float(successes) / n
+    denom = 1.0 + (z * z) / n
+    center = (p + (z * z) / (2.0 * n)) / denom
+    half = z * math.sqrt((p * (1.0 - p)) / n + (z * z) / (4.0 * n * n)) / denom
+    return (max(0.0, center - half), min(1.0, center + half))
+
+
+def compute_max_persistent_nis(nis_values: np.ndarray | list[float], consecutive_required: int = 3) -> float:
+    """Window-level persistent statistic: max over sliding windows of min(NIS[k : k + m])."""
+    arr = np.asarray(nis_values, dtype=np.float64)
+    m = int(consecutive_required)
+    if len(arr) < m:
+        return 0.0
+    # Exact sliding-window minimum across m consecutive epochs
+    window_mins = [float(np.min(arr[k : k + m])) for k in range(len(arr) - m + 1)]
+    return float(max(window_mins))
+
+
+def detect_residual_anomaly(
+    timestamps_utc: list[datetime],
+    offset_seconds: np.ndarray | list[float],
+    predicted_states: np.ndarray,
+    covariances_teme: np.ndarray,
+    measurements_teme: np.ndarray,
+    meas_cov_teme: np.ndarray,
+    truth_states: np.ndarray | None = None,
+    false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    injection_offset_seconds: float | None = None,
+    nis_threshold: float | None = None,
+    threshold_mode: str | None = None,
+) -> dict[str, Any]:
+    """Run NIS residual screening with consecutive exceedance persistence."""
+    if int(consecutive_required) < 2:
+        raise ValueError("consecutive_required must be >= 2 to prevent single-crossing classification")
+
+    n = len(timestamps_utc)
+    if nis_threshold is None:
+        threshold = chi2_nis_threshold(dof=3, false_alarm_prob=false_alarm_prob)
+        mode = threshold_mode or "SINGLE_EPOCH_CHI2"
+    else:
+        threshold = float(nis_threshold)
+        if threshold <= 0.0:
+            raise ValueError("nis_threshold must be > 0")
+        mode = threshold_mode or "WINDOW_CALIBRATED_MONTE_CARLO"
+    r_meas = np.asarray(meas_cov_teme, dtype=np.float64)
+    if r_meas.shape != (3, 3):
+        raise ValueError("meas_cov_teme must have shape (3, 3)")
+
+    series: list[dict[str, Any]] = []
+    consec = 0
+    max_consec = 0
+    exceedance_count = 0
+    pre_inj_exceedances = 0
+    first_exceedance_offset: float | None = None
+    detect_idx: int | None = None
+
+    for k in range(n):
+        x_pred = np.asarray(predicted_states[k], dtype=np.float64)
+        p_pred = np.asarray(covariances_teme[k], dtype=np.float64)
+        z_meas = np.asarray(measurements_teme[k], dtype=np.float64)
+
+        z_pred = x_pred[:3]
+        nu_teme = z_meas - z_pred
+        q_t2r = teme_to_ric_matrix(x_pred[:3], x_pred[3:])
+        nu_ric = q_t2r @ nu_teme
+
+        s_mat = 0.5 * (p_pred[:3, :3] + p_pred[:3, :3].T) + 0.5 * (r_meas + r_meas.T)
+        nis = float(nu_teme.T @ np.linalg.solve(s_mat, nu_teme))
+        s_ric = q_t2r @ s_mat @ q_t2r.T
+        sigmas_ric = [math.sqrt(max(0.0, float(s_ric[i, i]))) for i in range(3)]
+
+        exceeds = bool(nis > threshold)
+        if exceeds:
+            exceedance_count += 1
+            consec += 1
+            if first_exceedance_offset is None:
+                first_exceedance_offset = float(offset_seconds[k])
+            if injection_offset_seconds is not None and float(offset_seconds[k]) < float(injection_offset_seconds) - 1e-9:
+                pre_inj_exceedances += 1
+            if consec >= int(consecutive_required) and detect_idx is None:
+                detect_idx = k
+        else:
+            consec = 0
+
+        max_consec = max(max_consec, consec)
+        det_dev = (
+            float(np.linalg.norm(truth_states[k, :3] - x_pred[:3]))
+            if truth_states is not None
+            else None
+        )
+
+        series.append({
+            "step": k,
+            "timestamp_utc": timestamps_utc[k].isoformat().replace("+00:00", "Z"),
+            "offset_seconds": float(offset_seconds[k]),
+            "predicted_pos_teme_km": [float(v) for v in z_pred],
+            "measured_pos_teme_km": [float(v) for v in z_meas],
+            "innovation_teme_km": [float(v) for v in nu_teme],
+            "innovation_ric_km": [float(v) for v in nu_ric],
+            "residual_norm_km": float(np.linalg.norm(nu_teme)),
+            "deterministic_truth_offset_km": det_dev,
+            "innovation_sigma_ric_km": sigmas_ric,
+            "nis": nis,
+            "exceeds_threshold": exceeds,
+            "consecutive_exceedances": consec,
+        })
+
+    if detect_idx is not None:
+        classification = "PERSISTENT_MANOEUVRE"
+        detect_offset = float(offset_seconds[detect_idx])
+        detect_time = series[detect_idx]["timestamp_utc"]
+        latency = (
+            detect_offset - float(injection_offset_seconds)
+            if injection_offset_seconds is not None and detect_offset >= float(injection_offset_seconds) - 1e-9
+            else None
+        )
+    elif exceedance_count > 0:
+        classification = "ISOLATED_OUTLIER"
+        detect_offset = None
+        detect_time = None
+        latency = None
+    else:
+        classification = "NO_ANOMALY"
+        detect_offset = None
+        detect_time = None
+        latency = None
+
+    max_persistent_nis = compute_max_persistent_nis(
+        [pt["nis"] for pt in series], consecutive_required=consecutive_required
+    )
+
+    return {
+        "classification": classification,
+        "persistent_manoeuvre_detected": bool(detect_idx is not None),
+        "measurement_dof": 3,
+        "false_alarm_prob": float(false_alarm_prob),
+        "nis_threshold": threshold,
+        "threshold_mode": mode,
+        "consecutive_required": int(consecutive_required),
+        "exceedance_count": exceedance_count,
+        "pre_injection_exceedance_count": pre_inj_exceedances,
+        "max_consecutive_exceedances": max_consec,
+        "max_persistent_nis": max_persistent_nis,
+        "first_exceedance_offset_seconds": first_exceedance_offset,
+        "detection_offset_seconds": detect_offset,
+        "detection_time_utc": detect_time,
+        "detection_latency_seconds": latency,
+        "max_nis": max((pt["nis"] for pt in series), default=0.0),
+        "mean_nis": float(np.mean([pt["nis"] for pt in series])) if series else 0.0,
+        "time_series": series,
+    }
+
+
+def _sample_gaussian_from_cov(rng: np.random.Generator, cov: np.ndarray) -> np.ndarray:
+    """Draw a zero-mean Gaussian sample with symmetric PSD covariance via eigendecomposition."""
+    sym_cov = 0.5 * (cov + cov.T)
+    eigvals, eigvecs = np.linalg.eigh(sym_cov)
+    eigvals_clipped = np.maximum(eigvals, 0.0)
+    z = rng.normal(0.0, 1.0, size=cov.shape[0])
+    return eigvecs @ (np.sqrt(eigvals_clipped) * z)
+
+
+def _prepare_nominal_baseline(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    arc_minutes: float = DEFAULT_RETASKING_ARC_MINUTES,
+    step_seconds: float = 60.0,
+    covariance_profile: str = "baseline",
+) -> dict[str, Any]:
+    """Precompute shared anchor state, P0, nominal Cowell+J2 trajectory, and propagated covariances."""
+    if target_object not in ("object_a", "object_b"):
+        raise ValueError("target_object must be 'object_a' or 'object_b'")
+    if scenario is None:
+        if records is None:
+            from backend.orbital.propagator import load_catalogue
+            records = load_catalogue()
+        scenario = select_crossing_scenario(records, DEFAULT_SCENARIO_NORADS, DEFAULT_SCREEN_START_UTC, hours=4.0)
+
+    rec = scenario["record_a"] if target_object == "object_a" else scenario["record_b"]
+    tca_utc = datetime.fromisoformat(scenario["event"]["tca_utc"].replace("Z", "+00:00")).astimezone(timezone.utc)
+    arc_seconds = float(arc_minutes) * 60.0
+    t_anchor = tca_utc - timedelta(seconds=arc_seconds)
+
+    n_steps = int(round(arc_seconds / float(step_seconds))) + 1
+    offset_seconds = np.linspace(0.0, arc_seconds, n_steps, dtype=np.float64)
+    timestamps_utc = [t_anchor + timedelta(seconds=float(dt)) for dt in offset_seconds]
+
+    sat = initialize_satellite(rec)
+    p_anc, v_anc, _ = propagate_satrec(sat, t_anchor)
+    x0 = np.array(p_anc + v_anc, dtype=np.float64)
+
+    age_hours = max(0.0, (t_anchor - parse_epoch(rec["EPOCH"])).total_seconds() / 3600.0)
+    cov_model = SimulatedCovarianceModel(profile=covariance_profile)
+    p0_teme = cov_model.build_teme_covariance(x0[:3], x0[3:], age_hours=age_hours)
+
+    states_nom, phis = compute_stm_grid(x0, offset_seconds)
+    covs_teme = np.zeros((n_steps, 6, 6), dtype=np.float64)
+    for k, dt in enumerate(offset_seconds):
+        phi = phis[k]
+        p_prop = 0.5 * (phi @ p0_teme @ phi.T + (phi @ p0_teme @ phi.T).T)
+        if dt > 0.0:
+            q_ric = cov_model.build_process_noise_ric(float(dt))
+            q_teme = transform_cov_ric_to_teme(q_ric, states_nom[k, :3], states_nom[k, 3:])
+            p_prop = 0.5 * ((p_prop + q_teme) + (p_prop + q_teme).T)
+        covs_teme[k] = p_prop
+
+    return {
+        "scenario": scenario,
+        "rec": rec,
+        "target_object": target_object,
+        "tca_utc": tca_utc,
+        "t_anchor": t_anchor,
+        "arc_minutes": float(arc_minutes),
+        "step_seconds": float(step_seconds),
+        "offset_seconds": offset_seconds,
+        "timestamps_utc": timestamps_utc,
+        "x0_nom": x0,
+        "p0_teme": p0_teme,
+        "states_nom": states_nom,
+        "covs_teme": covs_teme,
+        "covariance_profile": covariance_profile,
+        "age_hours": age_hours,
+    }
+
+
+def _execute_trial_from_baseline(
+    baseline: dict[str, Any],
+    injection_offset_seconds: float = 300.0,
+    ric_direction: str = "I",
+    delta_v_m_s: float = 0.0,
+    meas_sigma_km: float = 0.15,
+    false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    seed: int = 42,
+    sample_initial_error: bool = True,
+    initial_state_error_teme: np.ndarray | list[float] | None = None,
+    outlier_offset_seconds: float | None = None,
+    outlier_ric_km: list[float] | tuple[float, float, float] | None = None,
+    include_measurement_noise: bool = True,
+    nis_threshold: float | None = None,
+    threshold_mode: str | None = None,
+) -> dict[str, Any]:
+    """Run a single seeded trial from precomputed nominal baseline."""
+    x0_nom = baseline["x0_nom"]
+    p0_teme = baseline["p0_teme"]
+    offset_seconds = baseline["offset_seconds"]
+    timestamps_utc = baseline["timestamps_utc"]
+    states_nom = baseline["states_nom"]
+    covs_teme = baseline["covs_teme"]
+    n_steps = len(offset_seconds)
+
+    rng = np.random.default_rng(int(seed))
+    if initial_state_error_teme is not None:
+        dx0 = np.asarray(initial_state_error_teme, dtype=np.float64)
+        if dx0.shape != (6,):
+            raise ValueError("initial_state_error_teme must have shape (6,)")
+        error_source = "EXPLICIT"
+    elif sample_initial_error:
+        dx0 = _sample_gaussian_from_cov(rng, p0_teme)
+        error_source = "SAMPLED_FROM_P0"
+    else:
+        dx0 = np.zeros(6, dtype=np.float64)
+        error_source = "ZERO_ANCHOR_ONLY"
+
+    x0_true = x0_nom + dx0
+    dv_km_s = float(delta_v_m_s) / 1000.0
+    truth = simulate_truth_with_impulse(
+        x0_true,
+        offset_seconds,
+        injection_offset_seconds=injection_offset_seconds,
+        ric_direction=ric_direction,
+        delta_v_km_s=dv_km_s,
+    )
+    states_true = truth["states_true"]
+
+    r_meas = np.eye(3, dtype=np.float64) * (float(meas_sigma_km) ** 2)
+    noise = (
+        rng.normal(0.0, float(meas_sigma_km), size=(n_steps, 3))
+        if include_measurement_noise
+        else np.zeros((n_steps, 3), dtype=np.float64)
+    )
+    measurements_teme = states_true[:, :3] + noise
+
+    applied_outlier: dict[str, Any] | None = None
+    if outlier_offset_seconds is not None and outlier_ric_km is not None:
+        idx = int(np.argmin(np.abs(offset_seconds - float(outlier_offset_seconds))))
+        if abs(float(offset_seconds[idx]) - float(outlier_offset_seconds)) > 1e-6:
+            raise ValueError("outlier_offset_seconds must match a grid epoch")
+        out_ric = np.asarray(outlier_ric_km, dtype=np.float64)
+        q_r2t = ric_to_teme_matrix(states_true[idx, :3], states_true[idx, 3:])
+        out_teme = q_r2t @ out_ric
+        measurements_teme[idx] += out_teme
+        applied_outlier = {
+            "step": idx,
+            "offset_seconds": float(offset_seconds[idx]),
+            "timestamp_utc": timestamps_utc[idx].isoformat().replace("+00:00", "Z"),
+            "outlier_ric_km": [float(v) for v in out_ric],
+            "outlier_teme_km": [float(v) for v in out_teme],
+        }
+
+    detection = detect_residual_anomaly(
+        timestamps_utc=timestamps_utc,
+        offset_seconds=offset_seconds,
+        predicted_states=states_nom,
+        covariances_teme=covs_teme,
+        measurements_teme=measurements_teme,
+        meas_cov_teme=r_meas,
+        truth_states=states_true,
+        false_alarm_prob=false_alarm_prob,
+        consecutive_required=consecutive_required,
+        injection_offset_seconds=injection_offset_seconds,
+        nis_threshold=nis_threshold,
+        threshold_mode=threshold_mode,
+    )
+
+    scenario = baseline["scenario"]
+    rec = baseline["rec"]
+    t_anchor = baseline["t_anchor"]
+    t_inj_utc = (t_anchor + timedelta(seconds=float(injection_offset_seconds))).isoformat().replace("+00:00", "Z")
+    final_truth_dev_km = float(np.linalg.norm(states_true[-1, :3] - states_nom[-1, :3]))
+    max_det_dev_km = float(np.max(np.linalg.norm(states_true[:, :3] - states_nom[:, :3], axis=1)))
+    initial_state_mahalanobis_d2 = float(dx0.T @ np.linalg.solve(0.5 * (p0_teme + p0_teme.T), dx0))
+
+    return {
+        "simulation_label": SIMULATED_LABEL,
+        "operational_anomaly_detection": False,
+        "disclaimer": (
+            "SIMULATED tracking residuals and anomaly detection using Cowell+J2 truth, "
+            "SIMULATED_BASELINE_COVARIANCE, and synthetic Gaussian/outlier noise. Not operational."
+        ),
+        "scenario": {
+            "norad_pair": [int(scenario["record_a"]["NORAD_CAT_ID"]), int(scenario["record_b"]["NORAD_CAT_ID"])],
+            "target_object": baseline["target_object"],
+            "target_norad_id": int(rec["NORAD_CAT_ID"]),
+            "target_object_name": str(rec["OBJECT_NAME"]),
+            "t_anchor_utc": t_anchor.isoformat().replace("+00:00", "Z"),
+            "tca_utc": scenario["event"]["tca_utc"],
+            "arc_minutes": baseline["arc_minutes"],
+            "step_seconds": baseline["step_seconds"],
+            "seed": int(seed),
+        },
+        "dynamics_and_uncertainty": {
+            "nominal_dynamics": "COWELL_J2",
+            "truth_dynamics": "COWELL_J2",
+            "sgp4_mismatch_used_as_signal": False,
+            "integration_tolerances": {"rtol": DEFAULT_RTOL, "atol": DEFAULT_ATOL},
+            "covariance_profile": baseline["covariance_profile"],
+            "covariance_source": "SIMULATED_BASELINE_COVARIANCE",
+            "measurement_sigma_km": float(meas_sigma_km),
+            "initial_truth_error_mode": error_source,
+            "initial_error_teme": [float(v) for v in dx0],
+            "initial_error_pos_norm_km": float(np.linalg.norm(dx0[:3])),
+            "initial_error_vel_norm_km_s": float(np.linalg.norm(dx0[3:])),
+            "initial_error_mahalanobis_d2": initial_state_mahalanobis_d2,
+        },
+        "anomaly_injection": {
+            "injection_time_utc": t_inj_utc,
+            "injection_offset_seconds": float(injection_offset_seconds),
+            "ric_direction": truth["ric_direction"],
+            "delta_v_m_s": float(delta_v_m_s),
+            "delta_v_km_s": dv_km_s,
+            "delta_v_teme_km_s": [float(v) for v in truth["delta_v_teme_km_s"]],
+            "isolated_outlier": applied_outlier,
+        },
+        "detection_summary": {
+            "classification": detection["classification"],
+            "persistent_manoeuvre_detected": detection["persistent_manoeuvre_detected"],
+            "measurement_dof": detection["measurement_dof"],
+            "false_alarm_prob": detection["false_alarm_prob"],
+            "nis_threshold": detection["nis_threshold"],
+            "threshold_mode": detection["threshold_mode"],
+            "consecutive_required": detection["consecutive_required"],
+            "exceedance_count": detection["exceedance_count"],
+            "pre_injection_exceedance_count": detection["pre_injection_exceedance_count"],
+            "max_consecutive_exceedances": detection["max_consecutive_exceedances"],
+            "max_persistent_nis": detection["max_persistent_nis"],
+            "first_exceedance_offset_seconds": detection["first_exceedance_offset_seconds"],
+            "detection_offset_seconds": detection["detection_offset_seconds"],
+            "detection_time_utc": detection["detection_time_utc"],
+            "detection_latency_seconds": detection["detection_latency_seconds"],
+            "max_nis": detection["max_nis"],
+            "mean_nis": detection["mean_nis"],
+            "max_deterministic_orbit_deviation_km": max_det_dev_km,
+            "final_truth_position_deviation_km": final_truth_dev_km,
+        },
+        "time_series": detection["time_series"],
+    }
+
+
+def run_anomaly_detection_experiment(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    arc_minutes: float = DEFAULT_RETASKING_ARC_MINUTES,
+    step_seconds: float = 60.0,
+    injection_offset_seconds: float = 300.0,
+    ric_direction: str = "I",
+    delta_v_m_s: float = 0.0,
+    covariance_profile: str = "baseline",
+    meas_sigma_km: float = 0.15,
+    false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    seed: int = 42,
+    sample_initial_error: bool = True,
+    initial_state_error_teme: np.ndarray | list[float] | None = None,
+    outlier_offset_seconds: float | None = None,
+    outlier_ric_km: list[float] | tuple[float, float, float] | None = None,
+    include_measurement_noise: bool = True,
+    nis_threshold: float | None = None,
+    threshold_mode: str | None = None,
+) -> dict[str, Any]:
+    """Run a complete reproducible Milestone 2A anomaly injection & residual detection experiment."""
+    baseline = _prepare_nominal_baseline(
+        scenario=scenario,
+        records=records,
+        target_object=target_object,
+        arc_minutes=arc_minutes,
+        step_seconds=step_seconds,
+        covariance_profile=covariance_profile,
+    )
+    return _execute_trial_from_baseline(
+        baseline=baseline,
+        injection_offset_seconds=injection_offset_seconds,
+        ric_direction=ric_direction,
+        delta_v_m_s=delta_v_m_s,
+        meas_sigma_km=meas_sigma_km,
+        false_alarm_prob=false_alarm_prob,
+        consecutive_required=consecutive_required,
+        seed=seed,
+        sample_initial_error=sample_initial_error,
+        initial_state_error_teme=initial_state_error_teme,
+        outlier_offset_seconds=outlier_offset_seconds,
+        outlier_ric_km=outlier_ric_km,
+        include_measurement_noise=include_measurement_noise,
+        nis_threshold=nis_threshold,
+        threshold_mode=threshold_mode,
+    )
+
+
+def run_nis_monte_carlo_calibration(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    n_trials: int = 200,
+    base_seed: int = 1000,
+    arc_minutes: float = DEFAULT_RETASKING_ARC_MINUTES,
+    step_seconds: float = 60.0,
+    covariance_profile: str = "baseline",
+    meas_sigma_km: float = 0.15,
+    false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    nis_threshold: float | None = None,
+    threshold_mode: str | None = None,
+) -> dict[str, Any]:
+    """Validate null-hypothesis NIS and persistent false alarms via Monte Carlo sampling dx0 ~ N(0, P0) and eta_k ~ N(0, R)."""
+    baseline = _prepare_nominal_baseline(
+        scenario=scenario,
+        records=records,
+        target_object=target_object,
+        arc_minutes=arc_minutes,
+        step_seconds=step_seconds,
+        covariance_profile=covariance_profile,
+    )
+
+    nis_matrix = []
+    trial_classifications: list[str] = []
+    trial_exceedance_counts: list[int] = []
+    trial_max_consec: list[int] = []
+    trial_max_persistent_nis: list[float] = []
+    within_trial_lag1_corrs: list[float] = []
+
+    for idx in range(int(n_trials)):
+        res = _execute_trial_from_baseline(
+            baseline=baseline,
+            delta_v_m_s=0.0,
+            meas_sigma_km=meas_sigma_km,
+            false_alarm_prob=false_alarm_prob,
+            consecutive_required=consecutive_required,
+            seed=int(base_seed) + idx,
+            sample_initial_error=True,
+            nis_threshold=nis_threshold,
+            threshold_mode=threshold_mode,
+        )
+        nis_seq = np.array([pt["nis"] for pt in res["time_series"]], dtype=np.float64)
+        nis_matrix.append(nis_seq)
+        ds = res["detection_summary"]
+        trial_classifications.append(ds["classification"])
+        trial_exceedance_counts.append(ds["exceedance_count"])
+        trial_max_consec.append(ds["max_consecutive_exceedances"])
+        trial_max_persistent_nis.append(ds["max_persistent_nis"])
+        if len(nis_seq) > 2 and float(np.std(nis_seq[:-1])) > 1e-12 and float(np.std(nis_seq[1:])) > 1e-12:
+            within_trial_lag1_corrs.append(float(np.corrcoef(nis_seq[:-1], nis_seq[1:])[0, 1]))
+
+    nis_arr = np.vstack(nis_matrix)  # shape (n_trials, n_steps)
+    flat_nis = nis_arr.ravel()
+    eff_threshold = (
+        chi2_nis_threshold(dof=3, false_alarm_prob=false_alarm_prob)
+        if nis_threshold is None
+        else float(nis_threshold)
+    )
+    eff_mode = (
+        (threshold_mode or "SINGLE_EPOCH_CHI2")
+        if nis_threshold is None
+        else (threshold_mode or "WINDOW_CALIBRATED_MONTE_CARLO")
+    )
+
+    n_total = len(flat_nis)
+    emp_exceed_rate = float(np.mean(flat_nis > eff_threshold))
+    any_exceed_trial_rate = float(np.mean(np.array(trial_exceedance_counts) > 0))
+    persistent_fa_count = sum(1 for c in trial_classifications if c == "PERSISTENT_MANOEUVRE")
+    persistent_fa_rate = float(persistent_fa_count / n_trials)
+    persistent_ci = wilson_confidence_interval(persistent_fa_count, int(n_trials))
+    isolated_outlier_rate = float(np.mean([c == "ISOLATED_OUTLIER" for c in trial_classifications]))
+
+    per_step_mean = [float(v) for v in np.mean(nis_arr, axis=0)]
+    q_keys = (0.10, 0.25, 0.50, 0.75, 0.90, 0.95, 0.99)
+    emp_quantiles = {f"p{int(q * 100)}": float(np.quantile(flat_nis, q)) for q in q_keys}
+    emp_quantiles["min"] = float(np.min(flat_nis))
+    emp_quantiles["max"] = float(np.max(flat_nis))
+    chi2_quantiles = {f"p{int(q * 100)}": float(chi2.ppf(q, df=3)) for q in q_keys}
+
+    p_stat_arr = np.asarray(trial_max_persistent_nis, dtype=np.float64)
+    p_stat_quantiles = {
+        "p50": float(np.quantile(p_stat_arr, 0.50)),
+        "p90": float(np.quantile(p_stat_arr, 0.90)),
+        "p95": float(np.quantile(p_stat_arr, 0.95)),
+        "p99": float(np.quantile(p_stat_arr, 0.99)),
+        "max": float(np.max(p_stat_arr)),
+    }
+
+    return {
+        "simulation_label": SIMULATED_LABEL,
+        "operational_anomaly_detection": False,
+        "target_object": target_object,
+        "covariance_profile": covariance_profile,
+        "measurement_dof": 3,
+        "n_trials": int(n_trials),
+        "steps_per_trial": int(nis_arr.shape[1]),
+        "total_samples": int(n_total),
+        "base_seed": int(base_seed),
+        "seed_range": [int(base_seed), int(base_seed) + int(n_trials) - 1],
+        "expected_false_alarm_prob": float(false_alarm_prob),
+        "nis_threshold": eff_threshold,
+        "threshold_mode": eff_mode,
+        "consecutive_required": int(consecutive_required),
+        "expected_mean_nis": 3.0,
+        "empirical_mean_nis": float(np.mean(flat_nis)),
+        "expected_std_nis": math.sqrt(6.0),
+        "empirical_std_nis": float(np.std(flat_nis, ddof=1)),
+        "empirical_quantiles": emp_quantiles,
+        "theoretical_chi2_df3_quantiles": chi2_quantiles,
+        "max_persistent_nis_quantiles": p_stat_quantiles,
+        "per_step_mean_nis_sample": {
+            "t0": per_step_mean[0],
+            "mid": per_step_mean[len(per_step_mean) // 2],
+            "end": per_step_mean[-1],
+        },
+        "empirical_single_epoch_exceedance_rate": emp_exceed_rate,
+        "trials_with_any_exceedance_rate": any_exceed_trial_rate,
+        "persistent_false_alarm_count": int(persistent_fa_count),
+        "persistent_false_alarm_rate": persistent_fa_rate,
+        "persistent_false_alarm_wilson_95ci": [round(persistent_ci[0], 6), round(persistent_ci[1], 6)],
+        "isolated_outlier_null_rate": isolated_outlier_rate,
+        "mean_within_trial_lag1_nis_autocorr": float(np.mean(within_trial_lag1_corrs)) if within_trial_lag1_corrs else 0.0,
+        "structural_note": (
+            "Marginal single-epoch NIS matches chi2(3) when dx0 ~ N(0, P0) and eta ~ N(0, R); "
+            "because open-loop errors Phi(t,0)*dx0 are temporally correlated across epochs, "
+            "observation-window persistent false-alarm calibration requires a window-level threshold on max_persistent_nis."
+        ),
+    }
+
+
+def calibrate_window_nis_threshold(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    n_trials: int = 1000,
+    base_seed: int = 10000,
+    target_window_false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    arc_minutes: float = DEFAULT_RETASKING_ARC_MINUTES,
+    step_seconds: float = 60.0,
+    covariance_profile: str = "baseline",
+    meas_sigma_km: float = 0.15,
+) -> dict[str, Any]:
+    """Estimate a Monte Carlo threshold on max_persistent_nis targeting target_window_false_alarm_prob per arc."""
+    alpha_w = float(target_window_false_alarm_prob)
+    if not (0.0 < alpha_w < 1.0):
+        raise ValueError("target_window_false_alarm_prob must lie strictly in (0, 1)")
+
+    baseline = _prepare_nominal_baseline(
+        scenario=scenario,
+        records=records,
+        target_object=target_object,
+        arc_minutes=arc_minutes,
+        step_seconds=step_seconds,
+        covariance_profile=covariance_profile,
+    )
+
+    max_persist_list: list[float] = []
+    nis_matrix = []
+    within_trial_lag1_corrs: list[float] = []
+
+    for idx in range(int(n_trials)):
+        res = _execute_trial_from_baseline(
+            baseline=baseline,
+            delta_v_m_s=0.0,
+            meas_sigma_km=meas_sigma_km,
+            false_alarm_prob=alpha_w,
+            consecutive_required=consecutive_required,
+            seed=int(base_seed) + idx,
+            sample_initial_error=True,
+        )
+        nis_seq = np.array([pt["nis"] for pt in res["time_series"]], dtype=np.float64)
+        nis_matrix.append(nis_seq)
+        max_persist_list.append(float(res["detection_summary"]["max_persistent_nis"]))
+        if len(nis_seq) > 2 and float(np.std(nis_seq[:-1])) > 1e-12 and float(np.std(nis_seq[1:])) > 1e-12:
+            within_trial_lag1_corrs.append(float(np.corrcoef(nis_seq[:-1], nis_seq[1:])[0, 1]))
+
+    p_arr = np.asarray(max_persist_list, dtype=np.float64)
+    calibrated_threshold = float(np.quantile(p_arr, 1.0 - alpha_w))
+    cal_fa_count = int(np.sum(p_arr > calibrated_threshold))
+    cal_fa_ci = wilson_confidence_interval(cal_fa_count, int(n_trials))
+
+    nis_arr = np.vstack(nis_matrix)
+    flat_nis = nis_arr.ravel()
+    chi2_ref = chi2_nis_threshold(dof=3, false_alarm_prob=alpha_w)
+
+    return {
+        "simulation_label": SIMULATED_LABEL,
+        "operational_anomaly_detection": False,
+        "calibration_method": "MONTE_CARLO_MAX_PERSISTENT_NIS_QUANTILE",
+        "target_object": target_object,
+        "covariance_profile": covariance_profile,
+        "n_trials": int(n_trials),
+        "steps_per_trial": int(nis_arr.shape[1]),
+        "base_seed": int(base_seed),
+        "seed_range": [int(base_seed), int(base_seed) + int(n_trials) - 1],
+        "target_window_false_alarm_prob": alpha_w,
+        "consecutive_required": int(consecutive_required),
+        "calibrated_nis_threshold": calibrated_threshold,
+        "single_epoch_chi2_threshold": chi2_ref,
+        "calibration_persistent_false_alarm_count": cal_fa_count,
+        "calibration_persistent_false_alarm_rate": float(cal_fa_count / n_trials),
+        "calibration_persistent_false_alarm_wilson_95ci": [round(cal_fa_ci[0], 6), round(cal_fa_ci[1], 6)],
+        "calibration_single_epoch_exceedance_rate": float(np.mean(flat_nis > calibrated_threshold)),
+        "calibration_chi2_ref_persistent_false_alarm_rate": float(np.mean(p_arr > chi2_ref)),
+        "empirical_mean_nis": float(np.mean(flat_nis)),
+        "empirical_std_nis": float(np.std(flat_nis, ddof=1)),
+        "mean_within_trial_lag1_nis_autocorr": float(np.mean(within_trial_lag1_corrs)) if within_trial_lag1_corrs else 0.0,
+        "max_persistent_nis_quantiles": {
+            "p50": float(np.quantile(p_arr, 0.50)),
+            "p90": float(np.quantile(p_arr, 0.90)),
+            "p95": float(np.quantile(p_arr, 0.95)),
+            "p98": float(np.quantile(p_arr, 0.98)),
+            "p99": float(np.quantile(p_arr, 0.99)),
+            "max": float(np.max(p_arr)),
+        },
+    }
+
+
+def run_calibrated_sensitivity_sweep(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    directions: tuple[str, ...] = ("R", "I", "C"),
+    magnitudes_m_s: tuple[float, ...] = (0.0, 0.5, 1.0, 2.0, 5.0, 10.0, 15.0),
+    n_trials: int = 50,
+    base_seed: int = 2000,
+    injection_offset_seconds: float = 300.0,
+    arc_minutes: float = DEFAULT_RETASKING_ARC_MINUTES,
+    step_seconds: float = 60.0,
+    covariance_profile: str = "baseline",
+    meas_sigma_km: float = 0.15,
+    false_alarm_prob: float = 0.01,
+    consecutive_required: int = 3,
+    nis_threshold: float | None = None,
+    threshold_mode: str | None = None,
+) -> list[dict[str, Any]]:
+    """Evaluate calibrated detection probability, Wilson CIs, latency distribution, and false alarms across impulses."""
+    baseline = _prepare_nominal_baseline(
+        scenario=scenario,
+        records=records,
+        target_object=target_object,
+        arc_minutes=arc_minutes,
+        step_seconds=step_seconds,
+        covariance_profile=covariance_profile,
+    )
+
+    eff_threshold = (
+        chi2_nis_threshold(dof=3, false_alarm_prob=false_alarm_prob)
+        if nis_threshold is None
+        else float(nis_threshold)
+    )
+
+    rows: list[dict[str, Any]] = []
+    for direction in directions:
+        for mag in magnitudes_m_s:
+            detected_any = 0
+            detected_post_inj = 0
+            pre_inj_exceed_trials = 0
+            latencies: list[float] = []
+            max_nis_list: list[float] = []
+            dev_list: list[float] = []
+
+            for idx in range(int(n_trials)):
+                res = _execute_trial_from_baseline(
+                    baseline=baseline,
+                    injection_offset_seconds=injection_offset_seconds,
+                    ric_direction=direction,
+                    delta_v_m_s=mag,
+                    meas_sigma_km=meas_sigma_km,
+                    false_alarm_prob=false_alarm_prob,
+                    consecutive_required=consecutive_required,
+                    seed=int(base_seed) + idx,
+                    sample_initial_error=True,
+                    nis_threshold=nis_threshold,
+                    threshold_mode=threshold_mode,
+                )
+                ds = res["detection_summary"]
+                max_nis_list.append(ds["max_nis"])
+                dev_list.append(ds["final_truth_position_deviation_km"])
+                if ds["pre_injection_exceedance_count"] > 0:
+                    pre_inj_exceed_trials += 1
+                if ds["persistent_manoeuvre_detected"]:
+                    detected_any += 1
+                    if ds["detection_latency_seconds"] is not None:
+                        detected_post_inj += 1
+                        latencies.append(float(ds["detection_latency_seconds"]))
+
+            det_ci = wilson_confidence_interval(detected_post_inj, int(n_trials))
+            lat_stats = (
+                {
+                    "count": len(latencies),
+                    "mean_s": float(np.mean(latencies)),
+                    "median_s": float(np.median(latencies)),
+                    "min_s": float(np.min(latencies)),
+                    "max_s": float(np.max(latencies)),
+                }
+                if latencies
+                else {"count": 0, "mean_s": None, "median_s": None, "min_s": None, "max_s": None}
+            )
+            rows.append({
+                "ric_direction": direction,
+                "delta_v_m_s": float(mag),
+                "n_trials": int(n_trials),
+                "nis_threshold": eff_threshold,
+                "detection_count": int(detected_any),
+                "detection_probability": float(detected_any / n_trials),
+                "post_injection_detection_count": int(detected_post_inj),
+                "post_injection_detection_probability": float(detected_post_inj / n_trials),
+                "post_injection_detection_wilson_95ci": [round(det_ci[0], 6), round(det_ci[1], 6)],
+                "missed_detection_rate": float(1.0 - (detected_post_inj / n_trials)),
+                "pre_injection_exceedance_trial_rate": float(pre_inj_exceed_trials / n_trials),
+                "latency_stats": lat_stats,
+                "mean_max_nis": float(np.mean(max_nis_list)),
+                "median_max_nis": float(np.median(max_nis_list)),
+                "mean_final_truth_dev_km": float(np.mean(dev_list)),
+            })
+    return rows
+
+
+def run_impulse_magnitude_sweep(
+    scenario: dict[str, Any] | None = None,
+    records: list[dict[str, Any]] | None = None,
+    target_object: str = "object_a",
+    directions: tuple[str, ...] = ("R", "I", "C"),
+    magnitudes_m_s: tuple[float, ...] = (0.0, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0),
+    injection_offset_seconds: float = 300.0,
+    covariance_profile: str = "baseline",
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Evaluate Milestone 2A detection behavior across RIC directions and impulse magnitudes."""
+    if scenario is None:
+        if records is None:
+            from backend.orbital.propagator import load_catalogue
+            records = load_catalogue()
+        scenario = select_crossing_scenario(records, DEFAULT_SCENARIO_NORADS, DEFAULT_SCREEN_START_UTC, hours=4.0)
+
+    rows: list[dict[str, Any]] = []
+    for direction in directions:
+        for mag in magnitudes_m_s:
+            res = run_anomaly_detection_experiment(
+                scenario=scenario,
+                target_object=target_object,
+                injection_offset_seconds=injection_offset_seconds,
+                ric_direction=direction,
+                delta_v_m_s=mag,
+                covariance_profile=covariance_profile,
+                seed=seed,
+            )
+            ds = res["detection_summary"]
+            rows.append({
+                "ric_direction": direction,
+                "delta_v_m_s": float(mag),
+                "classification": ds["classification"],
+                "persistent_detected": ds["persistent_manoeuvre_detected"],
+                "max_nis": ds["max_nis"],
+                "nis_threshold": ds["nis_threshold"],
+                "exceedance_count": ds["exceedance_count"],
+                "max_consecutive": ds["max_consecutive_exceedances"],
+                "detection_latency_seconds": ds["detection_latency_seconds"],
+                "final_truth_position_deviation_km": ds["final_truth_position_deviation_km"],
+            })
+    return rows

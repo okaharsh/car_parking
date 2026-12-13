@@ -1,0 +1,660 @@
+{
+  "simulation_label": "SIMULATED",
+  "collision_probability_valid": 0,
+  "autonomous_collision_avoidance": 0,
+  "generation_runtime_seconds": 16.007,
+  "baseline_reconciliation": {
+    "t_anchor_utc": "2026-12-07T18:23:24.010770Z",
+    "tca_utc": "2026-12-07T18:53:24.010770Z",
+    "sgp4_screening_miss_km": 3.3960088763001424,
+    "cowell_j2_nominal_miss_km": 3.412568969568582,
+    "sgp4_vs_cowell_offset_km": 0.01656009326843977,
+    "sgp4_risk_band": "PROTOTYPE_MEDIUM_ALERT",
+    "cowell_j2_risk_band": "PROTOTYPE_MEDIUM_ALERT"
+  },
+  "stage2a_calibration": {
+    "full_30m_window_threshold": 13.145249016523827,
+    "full_30m_validation_100t": {
+      "persistent_false_alarm_rate": 0.01,
+      "wilson_95ci": [
+        0.001767,
+        0.054486
+      ],
+      "empirical_mean_nis": 2.8275828371095977,
+      "lag1_nis_autocorrelation": 0.618511433721543
+    },
+    "pre_retask_25m_threshold": 12.144258814567582,
+    "pre_retask_25m_validation_100t": {
+      "persistent_false_alarm_rate": 0.02,
+      "wilson_95ci": [
+        0.005502,
+        0.070012
+      ],
+      "empirical_mean_nis": 2.8673993407052323,
+      "lag1_nis_autocorrelation": 0.5705269099343876
+    },
+    "impulse_detection_examples": {
+      "no_anomaly_control": {
+        "classification": "NO_ANOMALY",
+        "persistent_manoeuvre_detected": 0,
+        "measurement_dof": 3,
+        "false_alarm_prob": 0.01,
+        "nis_threshold": 11.344866730144373,
+        "threshold_mode": "SINGLE_EPOCH_CHI2",
+        "consecutive_required": 3,
+        "exceedance_count": 0,
+        "pre_injection_exceedance_count": 0,
+        "max_consecutive_exceedances": 0,
+        "max_persistent_nis": 0.04247296585010015,
+        "first_exceedance_offset_seconds": null,
+        "detection_offset_seconds": null,
+        "detection_time_utc": null,
+        "detection_latency_seconds": null,
+        "max_nis": 0.24859898393695765,
+        "mean_nis": 0.04665925503655647,
+        "max_deterministic_orbit_deviation_km": 0.0,
+        "final_truth_position_deviation_km": 0.0
+      },
+      "manoeuvre_I_5ms": {
+        "classification": "PERSISTENT_MANOEUVRE",
+        "persistent_manoeuvre_detected": 1,
+        "measurement_dof": 3,
+        "false_alarm_prob": 0.01,
+        "nis_threshold": 11.344866730144373,
+        "threshold_mode": "SINGLE_EPOCH_CHI2",
+        "consecutive_required": 3,
+        "exceedance_count": 10,
+        "pre_injection_exceedance_count": 0,
+        "max_consecutive_exceedances": 10,
+        "max_persistent_nis": 31.510477165255963,
+        "first_exceedance_offset_seconds": 1260.0,
+        "detection_offset_seconds": 1380.0,
+        "detection_time_utc": "2026-12-07T18:46:24.010770Z",
+        "detection_latency_seconds": 1080.0,
+        "max_nis": 36.71329228404193,
+        "mean_nis": 9.702868118028473,
+        "max_deterministic_orbit_deviation_km": 10.10170273627389,
+        "final_truth_position_deviation_km": 10.10170273627389
+      },
+      "manoeuvre_C_5ms": {
+        "classification": "PERSISTENT_MANOEUVRE",
+        "persistent_manoeuvre_detected": 1,
+        "measurement_dof": 3,
+        "false_alarm_prob": 0.01,
+        "nis_threshold": 11.344866730144373,
+        "threshold_mode": "SINGLE_EPOCH_CHI2",
+        "consecutive_required": 3,
+        "exceedance_count": 18,
+        "pre_injection_exceedance_count": 0,
+        "max_consecutive_exceedances": 18,
+        "max_persistent_nis": 40.27448000392585,
+        "first_exceedance_offset_seconds": 780.0,
+        "detection_offset_seconds": 900.0,
+        "detection_time_utc": "2026-12-07T18:38:24.010770Z",
+        "detection_latency_seconds": 600.0,
+        "max_nis": 46.14483925820958,
+        "mean_nis": 18.575236814428568,
+        "max_deterministic_orbit_deviation_km": 4.786592303022523,
+        "final_truth_position_deviation_km": 4.786592303022523
+      },
+      "manoeuvre_R_15ms": {
+        "classification": "PERSISTENT_MANOEUVRE",
+        "persistent_manoeuvre_detected": 1,
+        "measurement_dof": 3,
+        "false_alarm_prob": 0.01,
+        "nis_threshold": 11.344866730144373,
+        "threshold_mode": "SINGLE_EPOCH_CHI2",
+        "consecutive_required": 3,
+        "exceedance_count": 17,
+        "pre_injection_exceedance_count": 0,
+        "max_consecutive_exceedances": 17,
+        "max_persistent_nis": 17.116643862767297,
+        "first_exceedance_offset_seconds": 840.0,
+        "detection_offset_seconds": 960.0,
+        "detection_time_utc": "2026-12-07T18:39:24.010770Z",
+        "detection_latency_seconds": 660.0,
+        "max_nis": 17.392347767993,
+        "mean_nis": 9.820086149392981,
+        "max_deterministic_orbit_deviation_km": 32.011167531048436,
+        "final_truth_position_deviation_km": 32.011167531048436
+      }
+    }
+  },
+  "stage2b_lidar_ekf": {
+    "light_time_quantification_zero": {
+      "station": "Almaty_Tien_Shan_Simulated",
+      "tx_timestamp_ref": {
+        "count": 28,
+        "max_abs_m": 40.49060076749811,
+        "rms_m": 22.480060961696683,
+        "mean_signed_m": -17.900190335171015
+      },
+      "bounce_timestamp_ref": {
+        "count": 28,
+        "max_abs_m": 0.0027968022777713486,
+        "rms_m": 0.0007880380480026553,
+        "mean_signed_m": -0.00012829413062068591
+      }
+    },
+    "ekf_zero_process_noise": {
+      "updates_processed": 28,
+      "mean_nis": 0.6528475761904763,
+      "nis_series": [
+        8.709942725943627e-07,
+        0.13610607410120829,
+        0.5765043941867428,
+        0.39477593090368684,
+        0.6139230796483992,
+        0.39337420267160833,
+        0.0851049804823579,
+        0.44379039799383685,
+        0.4959198517389396,
+        0.3352738155921297,
+        2.1570398063440233,
+        0.00508127592807612,
+        1.4579784545414083,
+        0.06459917199334497,
+        0.4097506651672511,
+        0.5326944469120807,
+        2.303417327039607,
+        0.11605989263666752,
+        1.2953020408242306,
+        0.16496017443693758,
+        0.5222309277344431,
+        0.06444699165751622,
+        0.12128133679359392,
+        0.16492169047108893,
+        0.1485553806959163,
+        0.01629792291167499,
+        4.344773832443152,
+        0.9155671964891434
+      ],
+      "prior_tca_pos_rss_km": 7.830429715057123,
+      "posterior_tca_pos_rss_km": 0.6784308146435051,
+      "prior_tca_vel_rss_km_s": 0.007633487090769584,
+      "posterior_tca_vel_rss_km_s": 0.0009126856838241846,
+      "prior_tca_ric": {
+        "pos_ric_sigma_km": [
+          3.515169351537465,
+          6.961513354134604,
+          0.7046600404924647
+        ],
+        "vel_ric_sigma_km_s": [
+          0.006856834175878135,
+          0.0032895152529205047,
+          0.0006580574824883205
+        ]
+      },
+      "posterior_tca_ric": {
+        "pos_ric_sigma_km": [
+          0.2591300348133619,
+          0.06010462807168722,
+          0.6241053028134275
+        ],
+        "vel_ric_sigma_km_s": [
+          0.0006292612496094504,
+          6.469727065589358e-05,
+          0.0006579055406114546
+        ]
+      },
+      "sigma_along_miss_prior_km": 1.0885768377653697,
+      "sigma_along_miss_posterior_km": 0.3701659597735831,
+      "pos_3d_volume_ratio_post_over_prior": 2.95689448503891e-05,
+      "prior_truth_pos_error_tca_km": 0.9467151874534256,
+      "posterior_truth_pos_error_tca_km": 0.4602254297481413,
+      "posterior_is_psd": 1,
+      "posterior_min_eigenvalue": 1.3576071643521183e-10,
+      "posterior_symmetry_error": 0.0
+    },
+    "ekf_cwna_process_noise": {
+      "updates_processed": 28,
+      "mean_nis": 0.6528473667900166,
+      "nis_series": [
+        8.709942516353422e-07,
+        0.13610604646345192,
+        0.5765043274981175,
+        0.3947758740960633,
+        0.6139229762635061,
+        0.39337430488847785,
+        0.08510502069648947,
+        0.4437902413052483,
+        0.4959194642220625,
+        0.33527417485771643,
+        2.157039836585286,
+        0.0050812437042337365,
+        1.4579785898174764,
+        0.06459921174077417,
+        0.40975051977367927,
+        0.5326941108219163,
+        2.3034160868088684,
+        0.11605952432315012,
+        1.2953030365511111,
+        0.16496038684831238,
+        0.5222310852455965,
+        0.06444697919578893,
+        0.12128127840317153,
+        0.1649215325858349,
+        0.14855552588248874,
+        0.0162979413640722,
+        4.344771656868227,
+        0.9155644223150908
+      ],
+      "prior_tca_pos_rss_km": 7.830429864014464,
+      "posterior_tca_pos_rss_km": 0.6784312181753429,
+      "prior_tca_vel_rss_km_s": 0.007633487232251449,
+      "posterior_tca_vel_rss_km_s": 0.0009126861001557255,
+      "prior_tca_ric": {
+        "pos_ric_sigma_km": [
+          3.515169379189048,
+          6.9615134937594165,
+          0.7046601784313073
+        ],
+        "vel_ric_sigma_km_s": [
+          0.006856834189003726,
+          0.0032895155265170355,
+          0.000658057619254474
+        ]
+      },
+      "posterior_tca_ric": {
+        "pos_ric_sigma_km": [
+          0.2591301656880768,
+          0.06010469519307367,
+          0.6241056806672227
+        ],
+        "vel_ric_sigma_km_s": [
+          0.000629261620230901,
+          6.469867035933083e-05,
+          0.0006579056260403791
+        ]
+      },
+      "sigma_along_miss_prior_km": 1.0885769524454076,
+      "sigma_along_miss_posterior_km": 0.37016617856593326,
+      "pos_3d_volume_ratio_post_over_prior": 2.9569102158858447e-05,
+      "prior_truth_pos_error_tca_km": 0.9467151874534256,
+      "posterior_truth_pos_error_tca_km": 0.4602247826850503,
+      "posterior_is_psd": 1,
+      "posterior_min_eigenvalue": 1.3581615338703018e-10,
+      "posterior_symmetry_error": 0.0
+    },
+    "ekf_whitening_15t": {
+      "simulation_label": "SIMULATED",
+      "n_trials": 15,
+      "measurement_mode": "range_only",
+      "measurement_dof": 1,
+      "process_noise_mode": "zero",
+      "expected_mean_nis": 1.0,
+      "empirical_mean_nis": 0.9364797496694467,
+      "empirical_std_nis": 1.2421132792668277,
+      "mean_within_trial_lag1_nis_autocorr": 0.013780620259235533,
+      "mean_tca_pos_rss_ratio": 0.08618121872411637,
+      "mean_tca_miss_sigma_ratio": 0.33803247166509176
+    }
+  },
+  "stage2c_3d_prob_validation_vs_50k_mc": {
+    "boundary_1.0km": {
+      "3d_qmc_max_abs_error": 0.0019850214196061033,
+      "3d_qmc_entropy_abs_error_nats": 0.005039295292153578,
+      "legacy_1d_max_abs_error": 0.38612686981119837,
+      "legacy_1d_entropy_abs_error_nats": 0.20503162087999793
+    },
+    "boundary_5.0km": {
+      "3d_qmc_max_abs_error": 0.0005310913100984305,
+      "3d_qmc_entropy_abs_error_nats": 0.00039747971386361325,
+      "legacy_1d_max_abs_error": 0.1814,
+      "legacy_1d_entropy_abs_error_nats": 0.06975971362161038
+    },
+    "boundary_25.0km": {
+      "3d_qmc_max_abs_error": 0.0009683737140844251,
+      "3d_qmc_entropy_abs_error_nats": 0.00017109371111911909,
+      "legacy_1d_max_abs_error": 0.04593999999999998,
+      "legacy_1d_entropy_abs_error_nats": 0.0042269262000432795
+    }
+  },
+  "four_policy_monte_carlo_regimes": {
+    "no_manoeuvre_control_20t": {
+      "simulation_label": "SIMULATED",
+      "collision_probability_valid": 0,
+      "autonomous_collision_avoidance": 0,
+      "scenario_config": {
+        "n_trials": 20,
+        "experiment_seed": 70000,
+        "manoeuvre_object": null,
+        "ric_direction": "I",
+        "delta_v_m_s": 0.0,
+        "max_observations": 6,
+        "slew_switch_cost_slots": 0,
+        "pre_nis_threshold": 12.144258814567582,
+        "force_false_anomaly_on": null
+      },
+      "baseline_reconciliation": {
+        "t_anchor_utc": "2026-12-07T18:23:24.010770Z",
+        "tca_utc": "2026-12-07T18:53:24.010770Z",
+        "sgp4_screening_miss_km": 3.3960088763001424,
+        "cowell_j2_nominal_miss_km": 3.412568969568582,
+        "sgp4_vs_cowell_offset_km": 0.01656009326843977,
+        "sgp4_risk_band": "PROTOTYPE_MEDIUM_ALERT",
+        "cowell_j2_risk_band": "PROTOTYPE_MEDIUM_ALERT"
+      },
+      "pre_retask_anomaly_trigger_counts": {
+        "object_a": 0,
+        "object_b": 0
+      },
+      "policies": {
+        "CATALOGUE_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 0.25,
+          "classification_accuracy_count": 5,
+          "classification_accuracy_wilson_95ci": [
+            0.111862,
+            0.468701
+          ],
+          "decision_flips_present": 15,
+          "decision_flips_resolved": 0,
+          "decision_flip_resolution_rate": 0.0,
+          "mean_miss_abs_error_km": 6.477391510450377,
+          "median_miss_abs_error_km": 3.9979718313926336,
+          "mean_sigma_miss_tca_km": 1.7448823765136805,
+          "mean_tca_entropy_nats": 0.42275934390355613,
+          "mean_tca_boundary_ambiguity_b": 0.18147351310661725,
+          "mean_obs_object_a": 0.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 0.0,
+          "all_posteriors_psd": 1
+        },
+        "ROUND_ROBIN": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 15,
+          "decision_flips_resolved": 15,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.36817371951379674,
+          "median_miss_abs_error_km": 0.3188545567634198,
+          "mean_sigma_miss_tca_km": 0.4450546366447445,
+          "mean_tca_entropy_nats": 0.050420914577439524,
+          "mean_tca_boundary_ambiguity_b": 0.02033433921416853,
+          "mean_obs_object_a": 4.0,
+          "mean_obs_object_b": 2.0,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        },
+        "UNCERTAINTY_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 15,
+          "decision_flips_resolved": 15,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.36491665369204795,
+          "median_miss_abs_error_km": 0.2687105764001769,
+          "mean_sigma_miss_tca_km": 0.44641636871462403,
+          "mean_tca_entropy_nats": 0.04521945299258308,
+          "mean_tca_boundary_ambiguity_b": 0.01624255490769575,
+          "mean_obs_object_a": 2.9,
+          "mean_obs_object_b": 3.1,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        },
+        "DECISION_IMPACT": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 15,
+          "decision_flips_resolved": 15,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.3482414952090963,
+          "median_miss_abs_error_km": 0.27475153193176194,
+          "mean_sigma_miss_tca_km": 0.4469081617383968,
+          "mean_tca_entropy_nats": 0.05254870809948853,
+          "mean_tca_boundary_ambiguity_b": 0.021347398664518992,
+          "mean_obs_object_a": 3.45,
+          "mean_obs_object_b": 2.55,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        }
+      }
+    },
+    "manoeuvre_object_b_5ms_budget6_20t": {
+      "simulation_label": "SIMULATED",
+      "collision_probability_valid": 0,
+      "autonomous_collision_avoidance": 0,
+      "scenario_config": {
+        "n_trials": 20,
+        "experiment_seed": 72000,
+        "manoeuvre_object": "object_b",
+        "ric_direction": "I",
+        "delta_v_m_s": 5.0,
+        "max_observations": 6,
+        "slew_switch_cost_slots": 0,
+        "pre_nis_threshold": 12.144258814567582,
+        "force_false_anomaly_on": null
+      },
+      "baseline_reconciliation": {
+        "t_anchor_utc": "2026-12-07T18:23:24.010770Z",
+        "tca_utc": "2026-12-07T18:53:24.010770Z",
+        "sgp4_screening_miss_km": 3.3960088763001424,
+        "cowell_j2_nominal_miss_km": 3.412568969568582,
+        "sgp4_vs_cowell_offset_km": 0.01656009326843977,
+        "sgp4_risk_band": "PROTOTYPE_MEDIUM_ALERT",
+        "cowell_j2_risk_band": "PROTOTYPE_MEDIUM_ALERT"
+      },
+      "pre_retask_anomaly_trigger_counts": {
+        "object_a": 0,
+        "object_b": 17
+      },
+      "policies": {
+        "CATALOGUE_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 0.0,
+          "classification_accuracy_count": 0,
+          "classification_accuracy_wilson_95ci": [
+            0.0,
+            0.161125
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 0,
+          "decision_flip_resolution_rate": 0.0,
+          "mean_miss_abs_error_km": 11.584164011943633,
+          "median_miss_abs_error_km": 10.939412562105197,
+          "mean_sigma_miss_tca_km": 4.4769294546606835,
+          "mean_tca_entropy_nats": 0.44868656068092194,
+          "mean_tca_boundary_ambiguity_b": 0.34517271632990626,
+          "mean_obs_object_a": 0.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 0.0,
+          "all_posteriors_psd": 1
+        },
+        "ROUND_ROBIN": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 20,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.32724364865300853,
+          "median_miss_abs_error_km": 0.28110417597713955,
+          "mean_sigma_miss_tca_km": 0.7460857483189762,
+          "mean_tca_entropy_nats": 0.04325640611430015,
+          "mean_tca_boundary_ambiguity_b": 0.01710889239835121,
+          "mean_obs_object_a": 4.0,
+          "mean_obs_object_b": 2.0,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        },
+        "UNCERTAINTY_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 20,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.37393639771628195,
+          "median_miss_abs_error_km": 0.3569068858152882,
+          "mean_sigma_miss_tca_km": 0.6820823381361327,
+          "mean_tca_entropy_nats": 0.04558476392994028,
+          "mean_tca_boundary_ambiguity_b": 0.018492955006710547,
+          "mean_obs_object_a": 2.15,
+          "mean_obs_object_b": 3.85,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        },
+        "DECISION_IMPACT": {
+          "n_trials": 20,
+          "classification_accuracy": 1.0,
+          "classification_accuracy_count": 20,
+          "classification_accuracy_wilson_95ci": [
+            0.838875,
+            1.0
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 20,
+          "decision_flip_resolution_rate": 1.0,
+          "mean_miss_abs_error_km": 0.2667475218729201,
+          "median_miss_abs_error_km": 0.19710032920785814,
+          "mean_sigma_miss_tca_km": 0.6618508556794818,
+          "mean_tca_entropy_nats": 0.050246268397267126,
+          "mean_tca_boundary_ambiguity_b": 0.022595340173170265,
+          "mean_obs_object_a": 2.75,
+          "mean_obs_object_b": 3.25,
+          "mean_total_observations": 6.0,
+          "all_posteriors_psd": 1
+        }
+      }
+    },
+    "manoeuvre_object_b_5ms_budget2_slew1_20t": {
+      "simulation_label": "SIMULATED",
+      "collision_probability_valid": 0,
+      "autonomous_collision_avoidance": 0,
+      "scenario_config": {
+        "n_trials": 20,
+        "experiment_seed": 74000,
+        "manoeuvre_object": "object_b",
+        "ric_direction": "I",
+        "delta_v_m_s": 5.0,
+        "max_observations": 2,
+        "slew_switch_cost_slots": 1,
+        "pre_nis_threshold": 12.144258814567582,
+        "force_false_anomaly_on": null
+      },
+      "baseline_reconciliation": {
+        "t_anchor_utc": "2026-12-07T18:23:24.010770Z",
+        "tca_utc": "2026-12-07T18:53:24.010770Z",
+        "sgp4_screening_miss_km": 3.3960088763001424,
+        "cowell_j2_nominal_miss_km": 3.412568969568582,
+        "sgp4_vs_cowell_offset_km": 0.01656009326843977,
+        "sgp4_risk_band": "PROTOTYPE_MEDIUM_ALERT",
+        "cowell_j2_risk_band": "PROTOTYPE_MEDIUM_ALERT"
+      },
+      "pre_retask_anomaly_trigger_counts": {
+        "object_a": 0,
+        "object_b": 16
+      },
+      "policies": {
+        "CATALOGUE_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 0.0,
+          "classification_accuracy_count": 0,
+          "classification_accuracy_wilson_95ci": [
+            0.0,
+            0.161125
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 0,
+          "decision_flip_resolution_rate": 0.0,
+          "mean_miss_abs_error_km": 13.40993240401065,
+          "median_miss_abs_error_km": 12.649616655962856,
+          "mean_sigma_miss_tca_km": 4.293790581700987,
+          "mean_tca_entropy_nats": 0.44588308799077286,
+          "mean_tca_boundary_ambiguity_b": 0.33500998527055514,
+          "mean_obs_object_a": 0.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 0.0,
+          "all_posteriors_psd": 1
+        },
+        "ROUND_ROBIN": {
+          "n_trials": 20,
+          "classification_accuracy": 0.6,
+          "classification_accuracy_count": 12,
+          "classification_accuracy_wilson_95ci": [
+            0.386582,
+            0.781193
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 12,
+          "decision_flip_resolution_rate": 0.6,
+          "mean_miss_abs_error_km": 9.213483203460548,
+          "median_miss_abs_error_km": 8.168508536941935,
+          "mean_sigma_miss_tca_km": 5.05587146359788,
+          "mean_tca_entropy_nats": 0.4115358793866665,
+          "mean_tca_boundary_ambiguity_b": 0.27408539398089043,
+          "mean_obs_object_a": 2.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 2.0,
+          "all_posteriors_psd": 1
+        },
+        "UNCERTAINTY_ONLY": {
+          "n_trials": 20,
+          "classification_accuracy": 0.6,
+          "classification_accuracy_count": 12,
+          "classification_accuracy_wilson_95ci": [
+            0.386582,
+            0.781193
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 12,
+          "decision_flip_resolution_rate": 0.6,
+          "mean_miss_abs_error_km": 9.213483203460548,
+          "median_miss_abs_error_km": 8.168508536941935,
+          "mean_sigma_miss_tca_km": 5.05587146359788,
+          "mean_tca_entropy_nats": 0.4115358793866665,
+          "mean_tca_boundary_ambiguity_b": 0.27408539398089043,
+          "mean_obs_object_a": 2.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 2.0,
+          "all_posteriors_psd": 1
+        },
+        "DECISION_IMPACT": {
+          "n_trials": 20,
+          "classification_accuracy": 0.6,
+          "classification_accuracy_count": 12,
+          "classification_accuracy_wilson_95ci": [
+            0.386582,
+            0.781193
+          ],
+          "decision_flips_present": 20,
+          "decision_flips_resolved": 12,
+          "decision_flip_resolution_rate": 0.6,
+          "mean_miss_abs_error_km": 9.213483203460548,
+          "median_miss_abs_error_km": 8.168508536941935,
+          "mean_sigma_miss_tca_km": 5.05587146359788,
+          "mean_tca_entropy_nats": 0.4115358793866665,
+          "mean_tca_boundary_ambiguity_b": 0.27408539398089043,
+          "mean_obs_object_a": 2.0,
+          "mean_obs_object_b": 0.0,
+          "mean_total_observations": 2.0,
+          "all_posteriors_psd": 1
+        }
+      }
+    }
+  }
+}
