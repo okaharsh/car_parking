@@ -194,66 +194,105 @@ All results below are directly recorded in [docs/EXPERIMENTAL_EVIDENCE.md](docs/
 ## Installation & Running Locally
 
 ### Prerequisites
-- **Python 3.12+** (tested with `.venv` on Windows; works cross-platform)
-- **Node.js 20+** (for frontend ES-module unit tests; not required to serve the UI)
-- Modern WebGL-capable browser (Chrome / Edge / Firefox)
+- **Python 3.12+** (uses standard-library `venv` and `http.server` plus [requirements.txt](requirements.txt): `sgp4`, `numpy`, `scipy`, `requests`, `pytest`).
+- **Node.js 20+** (verified on `v24.17.0`; **only needed to run the JS test suite `node --test`** — no `npm install` or `node_modules/` is required because Three.js `r170`, `satellite.js v6.0.2`, and fonts are vendored locally under `frontend/vendor/`).
+- **WebGL-capable browser:** Google Chrome, Microsoft Edge, or Firefox.
 
-### Step-by-Step Setup
+### 1. Clone & Install Dependencies
 
-1. **Clone the repository and enter `sanjaya/`:**
-   ```bash
-   git clone https://github.com/okaharsh/car_parking.git
-   cd car_parking/sanjaya
-   ```
+```bash
+git clone https://github.com/okaharsh/car_parking.git
+cd car_parking/sanjaya
+```
 
-2. **Create a Python virtual environment and install dependencies:**
-   ```bash
-   python -m venv .venv
-   ```
-   - On Windows (PowerShell):
-     ```powershell
-     .\.venv\Scripts\Activate.ps1
-     pip install -r requirements.txt
-     ```
-   - On Linux / macOS:
-     ```bash
-     source .venv/bin/activate
-     pip install -r requirements.txt
-     ```
+- **Windows (PowerShell):**
+  ```powershell
+  python -m venv .venv
+  .\.venv\Scripts\Activate.ps1
+  pip install -r requirements.txt
+  .\.venv\Scripts\python.exe scripts/check_demo_env.py
+  ```
+- **Linux / macOS:**
+  ```bash
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  python scripts/check_demo_env.py
+  ```
 
-3. **(Optional) Configure environment variables:**
-   Copy `.env.example` to `.env` only if you intend to supply optional Space-Track or N2YO credentials or override bind host/port (`SANJAYA_HOST`, `SANJAYA_PORT`).
+> **Optional environment configuration:** Copy `.env.example` to `.env` (and export or load variables in your shell) only if you want to override `SANJAYA_HOST` / `SANJAYA_PORT` or enable optional backend Space-Track (`SPACETRACK_IDENTITY`, `SPACETRACK_PASSWORD`) or N2YO (`N2YO_API_KEY`) lookups. None of these are required to run SANJAYA locally or execute the demo.
 
-4. **Run environment preflight check:**
-   ```bash
-   python scripts/check_demo_env.py
-   ```
+### 2. Orbital Catalogue Setup & Data Caching
 
-5. **Start the SANJAYA Mission-Control server:**
-   ```bash
-   python -m backend.main
-   ```
-   *(Or on Windows: `.\scripts\launch_demo.ps1`)*
+A ready-to-run orbital snapshot is already bundled under `data/` so SANJAYA starts immediately offline without external API keys:
+- `data/omm_catalogue.json` — `3,114` deduplicated CelesTrak OMM records across 10 groups (`stations`, 3 debris families, and 6 operational constellations).
+- `data/omm_metadata.json` — retrieval timestamps enforcing CelesTrak's 2-hour (`7200 s`) minimum refresh window.
+- `data/conjunction_events.json` — pre-screened full-catalogue fast crossings (`527` events) and filtered slow pairs (`57` events).
+- `data/retasking_reference_pair.json` — deterministic Dec-7 OMM fixture for the `NORAD 30802 / 33741` Intelligent Retasking workflow.
 
-6. **Open the dashboard:**
-   Navigate to `http://127.0.0.1:8765/frontend/` in Chrome or Edge:
-   - **Home:** Live SGP4 3D globe, object catalogue search, and closest conjunction strip.
-   - **Object Catalogue:** Search/filter tracked stations, operational constellations, and debris by name, NORAD ID, or COSPAR ID.
-   - **Conjunction Watch:** Browse full-catalogue fast crossings (`>= 1 km/s`) with distinct `NORAD_CAT_ID` and COSPAR `OBJECT_ID` identities.
-   - **Intelligent Retasking:** Execute the 7-step simulated LiDAR + EKF + 3D EIG retasking workflow and 1-trial / 8-trial policy benchmarks.
-   - **Learn SANJAYA / Launch Demo:** Interactive 11-module architecture guide and 9-step walkthrough.
+To refresh or regenerate data manually:
+```bash
+# Refresh CelesTrak OMM catalogue (honors 2-hour rate-limit guard)
+python -m backend.ingestion.fetch_omm
 
-7. **Optional helper scripts:**
-   ```bash
-   # Deterministic CLI 10-step walkthrough
-   python scripts/run_demo_walkthrough.py
+# Re-run full-catalogue SGP4 screening from current time (or pin to a replay epoch)
+python -m backend.screening.conjunction
+python -m backend.screening.conjunction --start 2026-12-07T17:00:00Z
 
-   # Regenerate quantitative evidence JSON/Markdown summaries
-   python scripts/generate_evidence.py
+# Optional: generate static data/orbital_positions.json cache (~150 MB, excluded from Git)
+# Only needed for static-only hosting; backend.main propagates positions live in memory.
+python -m backend.orbital.propagator
+```
 
-   # Restore canonical 2026-12-07 conjunction replay snapshot
-   python -m backend.screening.conjunction --start 2026-12-07T17:00:00Z
-   ```
+### 3. Startup Commands (Backend, Frontend & Unified Launch)
+
+SANJAYA's Python server hosts **both** the REST backend (`/api/*`) and the static Mission-Control frontend (`/frontend/`) on one origin so all interactive retasking, LiDAR, EKF, and policy benchmarks work without CORS or proxy configuration.
+
+- **Recommended Cross-Platform Complete Launch (Windows / Linux / macOS):**
+  ```bash
+  # Runs preflight checks and starts backend + frontend (add --open to open browser automatically)
+  python scripts/start_sanjaya.py --open
+  ```
+- **Platform Launchers:**
+  - Windows PowerShell: `.\scripts\launch_demo.ps1`
+  - Linux / macOS Bash: `bash scripts/launch_demo.sh`
+- **Backend Server Only / Direct Module Launch:**
+  ```bash
+  python -m backend.main
+  # Custom host/port: SANJAYA_PORT=8766 python -m backend.main
+  ```
+- **Frontend Static Preview Only *(limited to catalogue & offline globe)*:**
+  If you serve `sanjaya/` with a static server (`python -m http.server 8080`) without running `python -m backend.main`, you must first run `python -m backend.orbital.propagator` to create `data/orbital_positions.json`; **Intelligent Retasking** endpoints (`/api/retasking/*`) will remain unavailable in static mode.
+
+Open the dashboard at: **`http://127.0.0.1:8765/frontend/`**
+
+### 4. Accessing & Running the 9-Step Guided Demo Mode
+
+1. Open **`http://127.0.0.1:8765/frontend/`** in Chrome, Edge, or Firefox (wait for `"Plotting orbital telemetry"` to finish and the 3D Earth globe + catalogue list to load).
+2. Click **`LAUNCH DEMO`** in the top-right header bar to enter Guided Demo Mode (`STEP 1 / 9`).
+3. Advance manually through all **9 interactive steps** using **`Next Step →`** (or **`← Previous`**):
+   - **Step 1 (`Home`):** Overview of the 3D Earth sample, `3,114` catalogue objects, and closest conjunctions.
+   - **Step 2 (`Object Catalogue`):** Search/filter tracked satellites and debris with `NORAD` & `COSPAR` IDs and telemetry panels.
+   - **Step 3 (`Conjunction Watch`):** Full-catalogue fast crossings (`>= 1 km/s`) with disambiguated object pairs and alert details.
+   - **Steps 4–5 (`Intelligent Retasking` — Steps 1–2):** Select/reset a simulated encounter scenario and inspect Stage 2A causal persistent NIS anomaly detection.
+   - **Step 6 (`Intelligent Retasking` — Step 3):** Switch among `CATALOGUE_ONLY`, `ROUND_ROBIN`, `UNCERTAINTY_ONLY`, and `DECISION_IMPACT`.
+   - **Step 7 (`Intelligent Retasking` — Step 4):** Inspect Almaty `15°` horizon visibility and 3D EIG candidate rationale.
+   - **Step 8 (`Intelligent Retasking` — Steps 5–6):** Click **`Execute Observation (...)`** repeatedly to observe simulated `10 m` two-way LiDAR measurements and Joseph-form EKF covariance reductions.
+   - **Step 9 (`Intelligent Retasking` — Step 7):** Inspect Before vs. After 3D category probability bars (`Step 7A`), click **`Compare Policies (1 Trial)`** or **`Compare 8-Trial MC`** (`Step 7B`), then click **`Finish`** / **`Exit Demo`** to return to Home.
+
+*Offline CLI Fallback:* Run `python scripts/run_demo_walkthrough.py` to execute the deterministic 10-step Stage 3A workflow directly in the terminal.
+
+### 5. Troubleshooting Common Errors
+
+| Symptom | Likely Cause | Resolution |
+| :--- | :--- | :--- |
+| **`Address already in use` / port `8765` busy** | Another SANJAYA instance or local app is bound to `8765`. | Start on a free port: `python scripts/start_sanjaya.py --port 8766` (or set `SANJAYA_PORT=8766`). |
+| **`Backend retasking API unavailable (static mode)`** | Opened `frontend/index.html` via `file://` or a static server without Python backend. | Stop static server and launch `python -m backend.main` (or `python scripts/start_sanjaya.py`), then open `http://127.0.0.1:8765/frontend/`. |
+| **`ModuleNotFoundError: No module named 'sgp4'` (or `scipy`)** | Running system Python outside `.venv`. | Activate `.venv` or run with `.venv\Scripts\python.exe` (Windows) / `.venv/bin/python` (Linux/macOS), after `pip install -r requirements.txt`. |
+| **`HTTP 403` or `within 2-hour update interval` on Refresh** | CelesTrak rate-limit protection or upstream group block. | Expected safeguard; SANJAYA keeps cached records in `data/omm_catalogue.json` automatically. Wait 2 hours before live network refresh. |
+| **3D Globe falls back to wireframe or won't initialize** | Browser WebGL disabled or hardware acceleration off. | Enable WebGL / hardware acceleration in Chrome/Edge (`chrome://settings/system`) and ensure `frontend/assets/earth/earth.glb` is present (`python scripts/check_demo_env.py`). |
+| **Stale UI behavior after updating JS files** | Browser cached old ES modules from an earlier session. | Perform a hard refresh (`Ctrl+F5` / `Cmd+Shift+R`). |
+| **`Compare 8-Trial MC` pauses for ~15–20 seconds** | Running 8 full Cowell+$J_2$ Monte Carlo trials sequentially on CPU. | Button shows `Running 8-Trial MC…` and auto-scrolls to Step 7B on completion; repeated runs with unchanged parameters return immediately from server cache. |
 
 ---
 
@@ -310,7 +349,14 @@ sanjaya/
 │   ├── js/                         # Dashboard, Retasking UI, Three.js globe, Guided Tour, Learn SANJAYA
 │   ├── assets/earth/earth.glb      # CC BY 4.0 textured 3D Earth mesh
 │   └── vendor/                     # Offline-vendored Three.js r170, satellite.js v6.0.2, Inter & IBM Plex Mono
-├── scripts/                        # Preflight, launch, evidence & walkthrough runners
+├── scripts/
+│   ├── start_sanjaya.py            # Cross-platform preflight + server launcher (--host/--port/--open)
+│   ├── launch_demo.ps1             # Windows PowerShell competition demo launcher
+│   ├── launch_demo.sh              # Linux/macOS Bash launcher
+│   ├── check_demo_env.py           # Dependency & asset preflight verifier
+│   ├── generate_evidence.py        # Quantitative evidence table generator
+│   ├── policy_robustness.py        # Multi-seed Monte Carlo policy sweep runner
+│   └── run_demo_walkthrough.py     # Offline deterministic CLI 10-step walkthrough
 ├── tests/                          # 87 pytest tests + 38 Node --test suites
 ├── .env.example                    # Safe environment variable placeholders
 ├── .gitignore
