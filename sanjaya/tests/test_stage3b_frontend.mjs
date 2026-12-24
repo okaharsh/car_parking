@@ -350,3 +350,120 @@ test("RetaskingController handles 1-trial, 8-trial MC, duplicate clicks, errors,
     restore();
   }
 });
+
+test("RetaskingController exports activity log as JSON/CSV, handles errors, and disables in static mode", async () => {
+  const { get, restore } = createRetaskingTestDom();
+  const prevFetch = globalThis.fetch;
+  try {
+    const controller = new RetaskingController(null);
+    controller.state = {
+      active_policy: "DECISION_IMPACT",
+      progress: { slot: 1, total_slots: 9, pass_complete: false, budget_remaining: 5, max_observations: 6, total_observations_executed: 1 },
+      next_recommendation: { can_observe: true, selected_target: "object_a", selected_norad_id: 30802 },
+    };
+
+    let callUrls = [];
+    globalThis.fetch = async (url) => {
+      callUrls.push(url);
+      if (url.endsWith("format=json")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            simulation_label: "SIMULATED",
+            provenance: { catalogue_elements: "PUBLIC", orbital_propagation: "PREDICTED" },
+            entry_count: 1,
+            entries: [{ slot: 1, target: "object_a", norad_id: 30802 }],
+          }),
+        };
+      }
+      if (url.endsWith("format=csv")) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "slot,simulation_label,norad_id\n1,SIMULATED,30802\n",
+        };
+      }
+      return { ok: false, status: 500, text: async () => JSON.stringify({ error: "Export backend error" }) };
+    };
+
+    const jsonText = await controller.exportActivityLog("json");
+    assert.ok(jsonText);
+    assert.equal(callUrls[0], "/api/retasking/activity-log?format=json");
+    assert.equal(get("#rt-export-status").hidden, false);
+    assert.match(get("#rt-export-status").textContent, /1 entries/);
+
+    const csvText = await controller.exportActivityLog("csv");
+    assert.match(csvText, /simulation_label/);
+    assert.equal(callUrls[1], "/api/retasking/activity-log?format=csv");
+    assert.match(get("#rt-export-status").textContent, /\.csv/);
+
+    globalThis.fetch = async () => ({
+      ok: false,
+      status: 500,
+      text: async () => JSON.stringify({ error: "Simulated export failure" }),
+    });
+    const failRes = await controller.exportActivityLog("json");
+    assert.equal(failRes, null);
+    assert.match(get("#rt-export-status").textContent, /Simulated export failure/);
+    assert.match(get("#rt-export-status").className, /error/);
+
+    controller.setBackendAvailable(false);
+    assert.equal(get("#rt-export-json-btn").disabled, true);
+    assert.equal(get("#rt-export-csv-btn").disabled, true);
+    controller.setBackendAvailable(true);
+    assert.equal(get("#rt-export-json-btn").disabled, false);
+    assert.equal(get("#rt-export-csv-btn").disabled, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+    restore();
+  }
+});
+
+test("manual refresh surfaces cooldown, static mode, and HTTP errors visibly", async () => {
+  const appSrc = fs.readFileSync(path.resolve("frontend/js/app.js"), "utf8");
+  const startIdx = appSrc.indexOf("export function setSystemStatusFeedback");
+  const endIdx = appSrc.indexOf("async function readJson");
+  assert.ok(startIdx >= 0 && endIdx > startIdx, "Expected manual refresh helpers in app.js");
+  const helperModuleSrc = appSrc.slice(startIdx, endIdx);
+  const { createManualRefreshHandler } = await import(
+    `data:text/javascript;charset=utf-8,${encodeURIComponent(helperModuleSrc)}`
+  );
+  const { get, restore } = createRetaskingTestDom();
+  const prevFetch = globalThis.fetch;
+  try {
+    let fakeNow = 100000;
+    let backendOnline = false;
+    const handler = createManualRefreshHandler({
+      readJson: async (url) => {
+        if (url === "/api/refresh") throw new Error("CelesTrak 503");
+        return {};
+      },
+      dashboard: { setData: () => {}, setFreshness: () => {} },
+      globe: { updateCatalogueData: () => {} },
+      isBackendAvailable: () => backendOnline,
+      cooldownMs: 15000,
+      nowFn: () => fakeNow,
+    });
+
+    const staticRes = await handler();
+    assert.equal(staticRes.staticMode, true);
+    assert.equal(get("#system-status-text").textContent, "STATIC MODE");
+    assert.equal(get("#system-status-dot").classList.contains("warn"), true);
+
+    const coolRes = await handler();
+    assert.equal(coolRes.cooldown, true);
+    assert.match(get("#system-status-text").textContent, /REFRESH COOLDOWN/);
+
+    fakeNow += 20000;
+    backendOnline = true;
+    const errRes = await handler();
+    assert.equal(errRes.ok, false);
+    assert.equal(get("#system-status-text").textContent, "REFRESH FAILED");
+    assert.equal(get("#system-status-dot").classList.contains("error"), true);
+    assert.equal(get("#refresh-data").disabled, false);
+  } finally {
+    globalThis.fetch = prevFetch;
+    restore();
+  }
+});

@@ -8,14 +8,75 @@ if (-not (Test-Path $PyExe)) {
     throw "Virtual environment Python not found at $PyExe"
 }
 
-& $PyExe (Join-Path $PSScriptRoot "check_demo_env.py")
-if ($LASTEXITCODE -ne 0) {
-    exit $LASTEXITCODE
+$ForwardArgs = New-Object System.Collections.Generic.List[string]
+$i = 0
+while ($i -lt $args.Count) {
+    $arg = [string]$args[$i]
+    switch -Wildcard ($arg) {
+        "--host" {
+            if ($i + 1 -ge $args.Count) {
+                throw "Missing value for --host"
+            }
+            $ForwardArgs.Add("--host")
+            $ForwardArgs.Add([string]$args[$i + 1])
+            $i += 2
+            break
+        }
+        "--host=*" {
+            $ForwardArgs.Add($arg)
+            $i += 1
+            break
+        }
+        "--port" {
+            if ($i + 1 -ge $args.Count) {
+                throw "Missing value for --port"
+            }
+            $ForwardArgs.Add("--port")
+            $ForwardArgs.Add([string]$args[$i + 1])
+            $i += 2
+            break
+        }
+        "--port=*" {
+            $ForwardArgs.Add($arg)
+            $i += 1
+            break
+        }
+        "--open" {
+            $ForwardArgs.Add("--open")
+            $i += 1
+            break
+        }
+        "--skip-check" {
+            $ForwardArgs.Add("--skip-check")
+            $i += 1
+            break
+        }
+        "--check-only" {
+            $ForwardArgs.Add("--check-only")
+            $i += 1
+            break
+        }
+        "--json-check" {
+            $ForwardArgs.Add("--json-check")
+            $i += 1
+            break
+        }
+        "-h" {
+            $ForwardArgs.Add("--help")
+            $i += 1
+            break
+        }
+        "--help" {
+            $ForwardArgs.Add("--help")
+            $i += 1
+            break
+        }
+        default {
+            throw "Unknown option: $arg"
+        }
+    }
 }
 
-if (-not $env:SANJAYA_HOST) { $env:SANJAYA_HOST = "127.0.0.1" }
-if (-not $env:SANJAYA_PORT) { $env:SANJAYA_PORT = "8765" }
-
-Write-Host "Starting SANJAYA Mission Control on http://$($env:SANJAYA_HOST):$($env:SANJAYA_PORT)/frontend/"
-& $PyExe -m backend.main
+$StartScript = Join-Path $PSScriptRoot "start_sanjaya.py"
+& $PyExe $StartScript @ForwardArgs
 exit $LASTEXITCODE

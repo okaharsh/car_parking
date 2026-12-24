@@ -13,6 +13,7 @@ import {
   temeToFixedCartesian,
   fixedKmToSceneCoords,
   temeKmToSceneCoords,
+  geodeticToFixedSceneCoords,
   generateSgp4TemeOrbit,
   classifyCatalogueRecord,
 } from "./orbit_math.js";
@@ -25,6 +26,7 @@ export {
   temeToFixedCartesian,
   fixedKmToSceneCoords,
   temeKmToSceneCoords,
+  geodeticToFixedSceneCoords,
 };
 
 const CAMERA_FOV = 42;
@@ -406,6 +408,18 @@ export class SanjayaGlobe {
     this.earthGroup.name = "EarthRoot";
     this.scene.add(this.earthGroup);
 
+    this.stationGroup = new THREE.Group();
+    this.stationGroup.name = "GroundStation";
+    this.stationGroup.visible = false;
+    this.earthGroup.add(this.stationGroup);
+    this._stationKey = null;
+    this.stationMeta = null;
+    this.stationTargetNorad = null;
+    this.stationBeamGroup = new THREE.Group();
+    this.stationBeamGroup.name = "GroundStationBeam";
+    this.stationBeamGroup.visible = false;
+    this.scene.add(this.stationBeamGroup);
+
     this.atmosphere = createAtmosphereEffects(this.sunDirection);
     this.scene.add(this.atmosphere);
 
@@ -572,7 +586,13 @@ export class SanjayaGlobe {
   }
 
   async loadEarthModel(modelUrl = "./assets/earth/earth.glb", onProgress = null) {
+    if (this.stationGroup && this.stationGroup.parent === this.earthGroup) {
+      this.earthGroup.remove(this.stationGroup);
+    }
     this._clearGroup(this.earthGroup);
+    if (this.stationGroup) {
+      this.earthGroup.add(this.stationGroup);
+    }
 
     const loader = new GLTFLoader();
     loader.register((parser) => new GLTFSpecularGlossinessPlugin(parser));
@@ -1072,6 +1092,10 @@ export class SanjayaGlobe {
         this.showTrajectory(this.selectedNorad);
       }
     }
+
+    if (this.stationGroup?.visible && this.stationTargetNorad) {
+      this._renderStationObservationBeam();
+    }
   }
 
   /**
@@ -1147,6 +1171,154 @@ export class SanjayaGlobe {
 
   setShowAllLabels(showAll) {
     this.showAllLabels = Boolean(showAll);
+  }
+
+  setGroundStationVisible(
+    visible,
+    station = {
+      name: "Almaty Optical Observatory",
+      lat_deg: 43.22,
+      lon_deg: 76.85,
+      alt_km: 0.8,
+      elevation_mask_deg: 15,
+    },
+  ) {
+    if (!this.stationGroup) return;
+    if (this.stationGroup.parent !== this.earthGroup) {
+      this.earthGroup.add(this.stationGroup);
+    }
+
+    const show = Boolean(visible);
+    if (show) {
+      const latDeg = station?.lat_deg;
+      const lonDeg = station?.lon_deg;
+      const altKm = (station?.alt_km ?? 0.8) + 35;
+      const stationKey = `${station?.name ?? ""}|${latDeg}|${lonDeg}|${altKm}`;
+      const coords = geodeticToFixedSceneCoords(latDeg, lonDeg, altKm);
+
+      if (!coords) {
+        this._clearGroup(this.stationGroup);
+        this._stationKey = null;
+        this.stationMeta = null;
+        this.stationGroup.visible = false;
+        this._clearGroup(this.stationBeamGroup);
+        this.stationBeamGroup.visible = false;
+        return;
+      }
+
+      this.stationMeta = {
+        name: station?.name || "Almaty Optical Observatory",
+        shortLabel: station?.shortLabel || "ALMATY LIDAR",
+        latDeg: Number(latDeg),
+        lonDeg: Number(lonDeg),
+        positionLocal: new THREE.Vector3(coords.x, coords.y, coords.z),
+      };
+
+      if (this.stationGroup.children.length === 0 || this._stationKey !== stationKey) {
+        this._clearGroup(this.stationGroup);
+        this._stationKey = stationKey;
+
+        const position = new THREE.Vector3(coords.x, coords.y, coords.z);
+        const outwardNormal = position.clone().normalize();
+        const ringNormal = new THREE.Vector3(0, 0, 1);
+
+        const beaconGeo = new THREE.SphereGeometry(0.065, 16, 12);
+        const beaconMat = new THREE.MeshBasicMaterial({
+          color: 0x68d4df,
+        });
+        const beaconMesh = new THREE.Mesh(beaconGeo, beaconMat);
+        beaconMesh.name = "GroundStationBeacon";
+        beaconMesh.position.copy(position);
+        this.stationGroup.add(beaconMesh);
+
+        const ringGeo = new THREE.RingGeometry(0.11, 0.165, 36);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0x9af1f4,
+          transparent: true,
+          opacity: 0.78,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        ringMesh.name = "GroundStationRing";
+        ringMesh.position.copy(position);
+        ringMesh.quaternion.setFromUnitVectors(ringNormal, outwardNormal);
+        this.stationGroup.add(ringMesh);
+
+        const haloGeo = new THREE.RingGeometry(0.20, 0.23, 40);
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: 0x68d4df,
+          transparent: true,
+          opacity: 0.35,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+        haloMesh.name = "GroundStationHalo";
+        haloMesh.position.copy(position);
+        haloMesh.quaternion.setFromUnitVectors(ringNormal, outwardNormal);
+        this.stationGroup.add(haloMesh);
+      }
+
+      this.stationGroup.visible = true;
+      if (this.stationTargetNorad) {
+        this._renderStationObservationBeam();
+      }
+      return;
+    }
+
+    this.stationMeta = null;
+    this.stationGroup.visible = false;
+    this._clearGroup(this.stationBeamGroup);
+    this.stationBeamGroup.visible = false;
+  }
+
+  setStationObservationTarget(noradId) {
+    this.stationTargetNorad = noradId != null ? String(noradId) : null;
+    this._renderStationObservationBeam();
+  }
+
+  _getStationWorldPosition() {
+    if (!this.stationGroup?.visible || !this.stationMeta?.positionLocal) return null;
+    return this.stationMeta.positionLocal
+      .clone()
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), this.earthRotationY || 0);
+  }
+
+  _renderStationObservationBeam() {
+    if (!this.stationBeamGroup) return;
+    this._clearGroup(this.stationBeamGroup);
+    if (!this.stationGroup?.visible || !this.stationTargetNorad) {
+      this.stationBeamGroup.visible = false;
+      return;
+    }
+
+    const stationWorld = this._getStationWorldPosition();
+    const entity =
+      this.entities.get(this.stationTargetNorad) || this._ensureObjectPlotted(this.stationTargetNorad);
+    if (!stationWorld || !entity?.position) {
+      this.stationBeamGroup.visible = false;
+      return;
+    }
+
+    const geometry = new THREE.BufferGeometry().setFromPoints([
+      stationWorld,
+      entity.position.clone(),
+    ]);
+    const material = new THREE.LineDashedMaterial({
+      color: 0x68d4df,
+      dashSize: 0.25,
+      gapSize: 0.14,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+    });
+    const line = new THREE.Line(geometry, material);
+    line.name = "GroundStationTargetBeam";
+    line.computeLineDistances();
+    line.renderOrder = 5;
+    this.stationBeamGroup.add(line);
+    this.stationBeamGroup.visible = true;
   }
 
   setLabelsVisible(visible) {
@@ -1258,6 +1430,27 @@ export class SanjayaGlobe {
       candidates.push({ key, entity, sx, sy, isSelected, isHovered, isEvent, priority });
     }
 
+    if (this.stationGroup?.visible && this.stationMeta) {
+      const stationWorld = this._getStationWorldPosition();
+      if (stationWorld && !this._isOccludedByEarth(stationWorld)) {
+        this._tempVec.copy(stationWorld).project(this.camera);
+        if (this._tempVec.z >= -1 && this._tempVec.z <= 1) {
+          const sx = (this._tempVec.x * 0.5 + 0.5) * width;
+          const sy = (-this._tempVec.y * 0.5 + 0.5) * height;
+          if (sx >= 16 && sx <= width - 100 && sy >= 16 && sy <= height - 16) {
+            candidates.push({
+              key: "station:almaty",
+              sx,
+              sy,
+              priority: 5,
+              isStationBeacon: true,
+              labelText: `${this.stationMeta.shortLabel} (${this.stationMeta.latDeg.toFixed(1)}°N, ${this.stationMeta.lonDeg.toFixed(1)}°E)`,
+            });
+          }
+        }
+      }
+    }
+
     candidates.sort((a, b) => b.priority - a.priority);
 
     const placedBoxes = [];
@@ -1267,9 +1460,11 @@ export class SanjayaGlobe {
     for (const item of candidates) {
       if (activeKeys.size >= maxLabels && item.priority < 2) break;
 
-      const labelText = item.isHovered
-        ? `${item.entity.objectName} · ${item.entity.noradCatId}`
-        : item.entity.objectName;
+      const labelText = item.isStationBeacon
+        ? item.labelText
+        : item.isHovered
+          ? `${item.entity.objectName} · ${item.entity.noradCatId}`
+          : item.entity.objectName;
       const labelWidth = Math.min(200, labelText.length * 6 + 18);
       const labelHeight = 18;
       let labelY = item.sy;
@@ -1321,7 +1516,13 @@ export class SanjayaGlobe {
 
       if (el.textContent !== labelText) el.textContent = labelText;
       el.className = "globe-label"
-        + (item.isEvent ? " event" : item.isSelected ? " selected" : "");
+        + (item.isStationBeacon
+          ? " station"
+          : item.isEvent
+            ? " event"
+            : item.isSelected
+              ? " selected"
+              : "");
       el.style.left = `${item.sx.toFixed(1)}px`;
       el.style.top = `${labelY.toFixed(1)}px`;
       el.style.display = "block";
@@ -1395,6 +1596,12 @@ export class SanjayaGlobe {
     canvas.removeEventListener("pointerleave", this._onPointerLeave);
     canvas.removeEventListener("pointerup", this._onPointerUp);
     this.controls.dispose();
+    if (this.stationGroup) {
+      this._clearGroup(this.stationGroup);
+    }
+    if (this.stationBeamGroup) {
+      this._clearGroup(this.stationBeamGroup);
+    }
     this.renderer.dispose();
   }
 }

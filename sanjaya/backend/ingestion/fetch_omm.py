@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import io
 import json
@@ -11,7 +12,7 @@ import sys
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 import requests
 
@@ -106,24 +107,43 @@ def validate_record(record: Any) -> bool:
         return False
 
     try:
+        for field in NUMERIC_FIELDS:
+            raw_val = record[field]
+            if isinstance(raw_val, bool):
+                return False
+            value = float(raw_val)
+            if not math.isfinite(value):
+                return False
+
         ecc = float(record["ECCENTRICITY"])
         if ecc < 0 or ecc >= 1:
             return False
         if float(record["MEAN_MOTION"]) <= 0:
             return False
-    except (TypeError, ValueError):
-        return False
-
-    for field in NUMERIC_FIELDS:
-        try:
-            value = float(record[field])
-        except (TypeError, ValueError):
+        if not (0.0 <= float(record["INCLINATION"]) <= 180.0):
             return False
-        if not math.isfinite(value):
-            return False
+        for angle_field in ("RA_OF_ASC_NODE", "ARG_OF_PERICENTER", "MEAN_ANOMALY"):
+            if not (0.0 <= float(record[angle_field]) <= 360.0):
+                return False
 
-    try:
-        int(record["NORAD_CAT_ID"])
+        for opt_field in ("BSTAR", "MEAN_MOTION_DOT", "MEAN_MOTION_DDOT"):
+            if opt_field in record and record[opt_field] not in (None, ""):
+                opt_val = record[opt_field]
+                if isinstance(opt_val, bool) or not math.isfinite(float(opt_val)):
+                    return False
+
+        norad_raw = record["NORAD_CAT_ID"]
+        if isinstance(norad_raw, (bool, float)):
+            return False
+        if isinstance(norad_raw, str):
+            s = norad_raw.strip()
+            if not s.isdigit() or int(s) <= 0:
+                return False
+        elif isinstance(norad_raw, int):
+            if norad_raw <= 0:
+                return False
+        else:
+            return False
     except (TypeError, ValueError):
         return False
 
@@ -365,6 +385,26 @@ def epoch_range(records: Iterable[dict[str, Any]]) -> tuple[str | None, str | No
     return earliest, latest
 
 
+def summarize_catalogue(
+    records: Iterable[dict[str, Any]],
+    metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return an offline-safe diagnostic summary for OMM catalogue records."""
+    record_list = list(records)
+    object_types, source_counts = count_metadata(record_list)
+    earliest, latest = epoch_range(record_list)
+    meta = metadata if isinstance(metadata, dict) else {}
+    last_retrieval = meta.get("timestamp") or meta.get("last_refresh_attempt_utc")
+    return {
+        "record_count": len(record_list),
+        "object_type_counts": object_types,
+        "source_group_counts": source_counts,
+        "data_epoch_range": {"earliest": earliest, "latest": latest},
+        "last_retrieval_utc": last_retrieval,
+        "provenance": "PUBLIC",
+    }
+
+
 def load_cached_catalogue(
     catalogue_path: Path = CATALOGUE_PATH,
     metadata_path: Path = METADATA_PATH,
@@ -441,7 +481,7 @@ def fetch_catalogue(
     now_iso = now.isoformat().replace("+00:00", "Z")
 
     if cached_records is None or previous_metadata is None:
-        disk_records, disk_meta = load_cached_catalogue()
+        disk_records, disk_meta = load_cached_catalogue(CATALOGUE_PATH, METADATA_PATH)
         if cached_records is None:
             cached_records = disk_records
         if previous_metadata is None:
@@ -572,12 +612,53 @@ def fetch_catalogue(
     return records, metadata
 
 
-def main() -> int:
+def _validate_groups_arg(raw_groups: Sequence[str] | None) -> tuple[str, ...]:
+    if raw_groups is None:
+        return DEFAULT_GROUPS
+    cleaned: list[str] = []
+    for item in raw_groups:
+        if not isinstance(item, str):
+            raise ValueError("--groups entries must be non-empty strings")
+        for part in item.split(","):
+            token = part.strip()
+            if not token or any(ch.isspace() for ch in token):
+                raise ValueError("--groups entries must be non-empty strings without whitespace")
+            if token not in cleaned:
+                cleaned.append(token)
+    if not cleaned:
+        raise ValueError("--groups must specify at least one non-empty group")
+    return tuple(cleaned)
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Fetch, validate, and summarize CelesTrak OMM records.",
+    )
+    parser.add_argument(
+        "--summary",
+        action="store_true",
+        help="Print JSON diagnostic summary of cached catalogue without network requests.",
+    )
+    parser.add_argument(
+        "--groups",
+        nargs="+",
+        default=None,
+        help="Optional subset of CelesTrak groups to fetch.",
+    )
+    args = parser.parse_args([] if argv is None else list(argv))
+
     try:
-        records, metadata = fetch_catalogue()
+        selected_groups = _validate_groups_arg(args.groups)
+        if args.summary:
+            records, metadata = load_cached_catalogue(CATALOGUE_PATH, METADATA_PATH)
+            summary = summarize_catalogue(records, metadata)
+            print(json.dumps(summary, indent=2, ensure_ascii=False))
+            return 0
+
+        records, metadata = fetch_catalogue(groups=selected_groups, enforce_policy=True)
         if not records:
             raise RuntimeError("No valid OMM records were retrieved from any configured group")
-        save_catalogue(records, metadata)
+        save_catalogue(records, metadata, CATALOGUE_PATH, METADATA_PATH)
     except (RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
@@ -594,4 +675,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

@@ -74,7 +74,7 @@ def test_merge_records_deduplicates_norad_id_and_tracks_sources():
 
 def test_merge_records_reports_conflicting_orbital_fields():
     existing = dict(VALID_RECORD)
-    conflicting = dict(VALID_RECORD, MEAN_ANOMALY=999.0)
+    conflicting = dict(VALID_RECORD, MEAN_ANOMALY=222.0)
 
     merged, conflicts = merge_records([
         ("stations", [existing]),

@@ -10,10 +10,30 @@ if [[ ! -x "$PY_EXE" ]]; then
   exit 1
 fi
 
-"$PY_EXE" "$ROOT/scripts/check_demo_env.py"
+FORWARD_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host|--port)
+      if [[ $# -lt 2 ]]; then
+        echo "Missing value for $1" >&2
+        exit 2
+      fi
+      FORWARD_ARGS+=("$1" "$2")
+      shift 2
+      ;;
+    --host=*|--port=*)
+      FORWARD_ARGS+=("$1")
+      shift
+      ;;
+    --open|--skip-check|--check-only|--json-check|-h|--help)
+      FORWARD_ARGS+=("$1")
+      shift
+      ;;
+    *)
+      echo "Unknown option: $1" >&2
+      exit 2
+      ;;
+  esac
+done
 
-export SANJAYA_HOST="${SANJAYA_HOST:-127.0.0.1}"
-export SANJAYA_PORT="${SANJAYA_PORT:-8765}"
-
-echo "Starting SANJAYA Mission Control on http://${SANJAYA_HOST}:${SANJAYA_PORT}/frontend/"
-exec "$PY_EXE" -m backend.main
+exec "$PY_EXE" "$ROOT/scripts/start_sanjaya.py" "${FORWARD_ARGS[@]+"${FORWARD_ARGS[@]}"}"

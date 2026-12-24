@@ -266,6 +266,57 @@ export function fixedKmToSceneCoords(fixedKm) {
 }
 
 /**
+ * Convert geodetic coordinates (latDeg, lonDeg, altKm) on SANJAYA's spherical Earth
+ * (radius EARTH_RADIUS_KM = 6371) into Earth-fixed Cartesian km (X=0°E, Y=90°E, Z=North).
+ * Returns null if any input is non-finite or latDeg is outside [-90, 90].
+ */
+export function geodeticToFixedCartesianKm(latDeg, lonDeg, altKm = 0) {
+  if (
+    latDeg === null
+    || lonDeg === null
+    || altKm === null
+    || typeof latDeg === "boolean"
+    || typeof lonDeg === "boolean"
+    || typeof altKm === "boolean"
+    || (typeof latDeg === "string" && latDeg.trim() === "")
+    || (typeof lonDeg === "string" && lonDeg.trim() === "")
+    || (typeof altKm === "string" && altKm.trim() === "")
+  ) {
+    return null;
+  }
+
+  const lat = Number(latDeg);
+  const lon = Number(lonDeg);
+  const alt = Number(altKm);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(alt)) {
+    return null;
+  }
+  if (lat < -90 || lat > 90) {
+    return null;
+  }
+
+  const latRad = (lat * Math.PI) / 180;
+  const lonRad = (lon * Math.PI) / 180;
+  const rKm = EARTH_RADIUS_KM + Number(alt || 0);
+  return {
+    x: rKm * Math.cos(latRad) * Math.cos(lonRad),
+    y: rKm * Math.cos(latRad) * Math.sin(lonRad),
+    z: rKm * Math.sin(latRad),
+  };
+}
+
+/**
+ * Convert geodetic coordinates (latDeg, lonDeg, altKm) directly into Y-up Earth-fixed
+ * Three.js scene coordinates, or null if invalid.
+ */
+export function geodeticToFixedSceneCoords(latDeg, lonDeg, altKm = 0) {
+  const fixedKm = geodeticToFixedCartesianKm(latDeg, lonDeg, altKm);
+  if (!fixedKm) return null;
+  return fixedKmToSceneCoords(fixedKm);
+}
+
+/**
  * Map TEME inertial Cartesian km (X=Vernal Equinox, Y=90°E, Z=Celestial North)
  * to Three.js Y-up inertial scene coordinates (X=X_teme, Y=Z_teme, Z=-Y_teme).
  */

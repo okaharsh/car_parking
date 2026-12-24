@@ -260,6 +260,15 @@
             <div class="section-label"><span>Source</span></div>
             <div id="source-groups" class="source-groups">No source metadata</div>
           </section>
+
+          <section class="detail-section n2yo-section">
+            <div class="section-label"><span>External cross-check</span><small>N2YO</small></div>
+            <div class="n2yo-compare-actions">
+              <button id="n2yo-compare-btn" class="n2yo-compare-btn" type="button" disabled
+                title="N2YO_API_KEY not configured on backend">Compare N2YO Position</button>
+            </div>
+            <p id="n2yo-compare-result" class="n2yo-compare-result muted" hidden>NOT CONFIGURED</p>
+          </section>
         </div>
       </aside>
 
@@ -292,6 +301,30 @@
               is a simulated replay of one pair (NORAD 30802 and 33741), not of every alert.</p>
           </div>
         </details>
+
+        <div id="conjunction-controls" class="conjunction-controls">
+          <div class="conjunction-filters">
+            <select id="events-band-filter" class="conjunction-select" aria-label="Filter by screening band">
+              <option value="all" selected>All bands</option>
+              <option value="high">High (&lt; 1 km)</option>
+              <option value="medium">Medium (1–5 km)</option>
+              <option value="low">Low (5–10 km)</option>
+              <option value="retasking">Retasking pair</option>
+            </select>
+            <select id="events-sort-by" class="conjunction-select" aria-label="Sort conjunction events">
+              <option value="miss" selected>Sort: Miss distance</option>
+              <option value="tca">Sort: TCA (UTC)</option>
+              <option value="velocity">Sort: Rel. velocity</option>
+            </select>
+            <input id="events-search" class="conjunction-search" type="search"
+              placeholder="Filter pair, NORAD, COSPAR" autocomplete="off" aria-label="Filter conjunction events">
+          </div>
+          <div class="conjunction-exports">
+            <button id="events-export-csv-btn" class="conjunction-export-btn" type="button">Export CSV</button>
+            <button id="events-export-json-btn" class="conjunction-export-btn" type="button">Export JSON</button>
+            <span id="events-export-status" class="events-export-status" hidden></span>
+          </div>
+        </div>
 
         <div class="events-table-wrap">
           <table class="events-table">
@@ -539,6 +572,14 @@
             </div>
             <details class="rt-log-details">
               <summary>Observation log &amp; raw measurement innovations</summary>
+              <div class="rt-log-toolbar">
+                <span class="rt-log-toolbar-note">Read-only audit export (SIMULATED log + PUBLIC/PREDICTED provenance)</span>
+                <div class="rt-log-export-actions">
+                  <button id="rt-export-json-btn" class="rt-btn secondary sm" type="button">Export Log (JSON)</button>
+                  <button id="rt-export-csv-btn" class="rt-btn secondary sm" type="button">Export Log (CSV)</button>
+                </div>
+              </div>
+              <p id="rt-export-status" class="rt-export-status" hidden></p>
               <div class="rt-log-wrap">
                 <table class="rt-table">
                   <thead>

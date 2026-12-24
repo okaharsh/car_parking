@@ -6,8 +6,14 @@ Served by `python -m backend.main` (default `http://127.0.0.1:8765`, configurabl
 
 ## Core Operational Endpoints
 
+### `GET /api/health`
+Returns concise backend readiness and scope summary: `{ status ("ok" | "degraded"), server_utc, freshness_state, catalogue_count, propagated_count, conjunction_count, scope: "single_pair", collision_probability_valid: false, autonomous_collision_avoidance: false, provenance }`.
+
 ### `GET /api/state`
 Returns `{ server_utc, freshness, catalogue, positions, events }` containing the cached OMM catalogue, current UTC SGP4 TEME propagation payload, freshness status, and conjunction watch events. `events` holds `metadata` (screening window and scope), `events` (fast crossings) and `co_flying_events` (pairs below 1 km/s).
+
+### `GET /api/objects/<norad_id>`
+Looks up one object by positive integral `norad_id` (HTTP `400` if invalid, HTTP `404` if absent) and returns `{ norad_cat_id, provenance: { orbital_elements: "PUBLIC", trajectory: "PREDICTED" }, record, orbital_element_epoch, propagated_state }`.
 
 ### `GET /api/positions`
 Returns `{ server_utc, freshness, positions }` for current-UTC SGP4 updates.
@@ -15,11 +21,22 @@ Returns `{ server_utc, freshness, positions }` for current-UTC SGP4 updates.
 ### `GET /api/status`
 Returns `{ server_utc, freshness }` summarizing CelesTrak 2-hour policy status and OMM element ages.
 
+### `GET /api/conjunctions`
+Filters screened conjunction events (`events`) by optional validated query parameters:
+- `risk_band=<str>` (exact case-insensitive `risk_band` match; empty string returns HTTP `400`)
+- `retasking_only=true|false` (strict boolean filter)
+- `norad_id=<int>` (positive integer matching `object_a` or `object_b`)
+- `limit=<int>` (strict integer within `[1, 500]`)
+Returns `{ generated_utc, provenance, collision_probability_valid: false, autonomous_collision_avoidance: false, metadata, total_events, returned_events, events }`.
+
+### `GET /api/conjunctions/export?format=json|csv`
+Read-only filtered export of screened conjunction events (accepts optional `risk_band`, `retasking_only`, and `norad_id` filters). Returns formula-safe CSV attachment `sanjaya_conjunction_events.csv` (preserving numeric fields while escaping untrusted string formula prefixes) or JSON `{ provenance, collision_probability_valid: false, entries_count, events }`, with explicit `PUBLIC` catalogue, `PREDICTED` screening, and `"collision_probability": "unavailable: OMM data provides no covariance"`.
+
 ### `POST /api/refresh`
-Attempts policy-compliant catalogue refresh from CelesTrak / Space-Track (`{ refreshed, reason, freshness, metadata, propagated_count }`).
+Attempts policy-compliant catalogue refresh from CelesTrak / optional Space-Track fallback (`{ refreshed, reason, freshness, metadata, propagated_count }`). Accepts optional `{}` or `{"run_screening": bool}`; invalid JSON or unsupported fields return HTTP `400`.
 
 ### `GET /api/compare/n2yo?norad_id=<int>`
-Optional N2YO comparison pass-through (`available: false` when API key is not configured).
+Optional N2YO comparison pass-through (`available: false` when API key is not configured; invalid/non-positive/fractional `norad_id` returns HTTP `400`).
 
 ---
 
@@ -68,7 +85,10 @@ Executes one simulated two-way light-time LiDAR observation and Joseph-form EKF 
 ### `GET /api/retasking/conjunction`
 Returns SGP4 vs Cowell+J2 baseline reconciliation alongside pre-observation vs current post-observation 3D TCA conjunction screening (`d_miss_est_km`, `sigma_miss_tca_km`, `estimated_risk_band`, `category_probabilities`, `tca_category_entropy_nats`, `tca_boundary_ambiguity_b`, `delta`).
 
+### `GET /api/retasking/activity-log?format=json|csv`
+Read-only audit export of the active single-pair retasking observation log (without mutating EKF or scheduler state). Preserves explicit `PUBLIC` catalogue, `PREDICTED` orbital propagation, and `SIMULATED` sensor observation provenance alongside `scope: "single_pair"`, `collision_probability_valid: false`, and `autonomous_collision_avoidance: false`. CSV exports apply formula-injection neutralization to text fields while keeping numeric scalars numeric. Invalid `format` returns HTTP `400`.
+
 ### `GET /api/retasking/compare?n_trials=1&seed=...` / `POST /api/retasking/compare`
-Runs paired comparison across all 4 policies (`CATALOGUE_ONLY`, `ROUND_ROBIN`, `UNCERTAINTY_ONLY`, `DECISION_IMPACT`).
+Runs paired comparison across all 4 policies (`CATALOGUE_ONLY`, `ROUND_ROBIN`, `UNCERTAINTY_ONLY`, `DECISION_IMPACT`). Enforces strict integer bounds `1 <= n_trials <= 50` (and strict integral `seed` if given).
 - `n_trials = 1`: runs `run_retasking_policy_comparison` (`mode: "SINGLE_PAIRED_TRIAL"`).
-- `1 < n_trials <= 100`: runs `run_retasking_monte_carlo` (`mode: "PAIRED_MONTE_CARLO"`).
+- `1 < n_trials <= 50`: runs `run_retasking_monte_carlo` (`mode: "PAIRED_MONTE_CARLO"`).

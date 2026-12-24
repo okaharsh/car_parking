@@ -35,6 +35,9 @@ data/orbital_positions.json
 *.sqlite
 *.sqlite3
 
-# OS / editor noise
+# OS / editor & Office lock noise
 .DS_Store
 Thumbs.db
+~$*.pptx
+~$*.docx
+~$*.xlsx

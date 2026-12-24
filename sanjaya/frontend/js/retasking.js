@@ -69,6 +69,8 @@ export class RetaskingController {
     this.lastError = null;
     this.compareLoadingTrials = null;
     this.compareError = null;
+    this.exportInFlight = false;
+    this.exportFeedback = null;
     this._flashTimer = null;
   }
 
@@ -78,6 +80,7 @@ export class RetaskingController {
       this.lastError = "Backend retasking API unavailable (static mode). Start `python -m backend.main` to run the live Stage 3A retasking workflow.";
       this._renderErrorState();
     }
+    this._renderControlsAvailability();
   }
 
   bindEvents() {
@@ -131,6 +134,8 @@ export class RetaskingController {
     document.querySelector("#rt-compare-trial-btn")?.addEventListener("click", () => this.loadComparison(1));
     document.querySelector("#rt-compare-mc-btn")?.addEventListener("click", () => this.loadComparison(8));
     document.querySelector("#rt-view-compare-btn")?.addEventListener("click", () => this._scrollToComparisonPanel(true));
+    document.querySelector("#rt-export-json-btn")?.addEventListener("click", () => this.exportActivityLog("json"));
+    document.querySelector("#rt-export-csv-btn")?.addEventListener("click", () => this.exportActivityLog("csv"));
   }
 
   async onViewActivated() {
@@ -331,7 +336,10 @@ export class RetaskingController {
   render() {
     this._renderErrorState();
     this._renderControlsAvailability();
-    if (!this.state) return;
+    if (!this.state) {
+      this.globe?.setStationObservationTarget?.(null);
+      return;
+    }
 
     this._renderMissionStatus();
     this._renderConjunctionScenarioPanel();
@@ -345,6 +353,15 @@ export class RetaskingController {
 
     if (this.state.scenario) {
       this.globe?.highlightObjects([this.state.scenario.norad_a, this.state.scenario.norad_b]);
+      const beamTarget =
+        this.state.active_policy !== "CATALOGUE_ONLY" &&
+        !this.state.progress?.pass_complete &&
+        this.state.next_recommendation?.can_observe
+          ? this.state.next_recommendation?.selected_norad_id ?? null
+          : null;
+      this.globe?.setStationObservationTarget?.(beamTarget);
+    } else {
+      this.globe?.setStationObservationTarget?.(null);
     }
   }
 
@@ -398,6 +415,107 @@ export class RetaskingController {
       obsBtn.disabled = !check.allowed;
       obsBtn.textContent = check.label;
       obsBtn.title = check.reason;
+    }
+
+    this._renderExportControls();
+  }
+
+  _renderExportControls() {
+    const jsonBtn = document.querySelector("#rt-export-json-btn");
+    const csvBtn = document.querySelector("#rt-export-csv-btn");
+    const statusEl = document.querySelector("#rt-export-status");
+    const disabled = !this.backendAvailable || this.exportInFlight;
+    const tip = !this.backendAvailable
+      ? "Static mode: start `python -m backend.main` to export activity log"
+      : "Download read-only retasking audit log";
+
+    if (jsonBtn) {
+      jsonBtn.disabled = disabled;
+      jsonBtn.title = tip;
+    }
+    if (csvBtn) {
+      csvBtn.disabled = disabled;
+      csvBtn.title = tip;
+    }
+    if (statusEl) {
+      if (this.exportFeedback?.text) {
+        statusEl.hidden = false;
+        statusEl.textContent = this.exportFeedback.text;
+        statusEl.className = `rt-export-status${this.exportFeedback.tone === "error" ? " error" : ""}`;
+      } else {
+        statusEl.hidden = true;
+        statusEl.textContent = "";
+      }
+    }
+  }
+
+  async exportActivityLog(format = "json") {
+    const fmtNorm = format === "csv" ? "csv" : "json";
+    if (!this.backendAvailable || this.exportInFlight) return null;
+
+    this.exportInFlight = true;
+    this.exportFeedback = { tone: "ok", text: `Preparing ${fmtNorm.toUpperCase()} activity log…` };
+    this._renderExportControls();
+
+    try {
+      const url = `/api/retasking/activity-log?format=${fmtNorm}`;
+      const response = await fetch(url, { cache: "no-store" });
+      const text = typeof response.text === "function"
+        ? await response.text()
+        : JSON.stringify(await response.json(), null, 2);
+
+      if (!response.ok) {
+        let errMsg = `${url} returned HTTP ${response.status}`;
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed?.error) errMsg = parsed.error;
+        } catch {
+          // ignore non-JSON error bodies
+        }
+        throw new Error(errMsg);
+      }
+
+      let countNote = "";
+      if (fmtNorm === "json") {
+        const parsed = JSON.parse(text);
+        if (!Array.isArray(parsed?.entries)) {
+          throw new Error("Activity log JSON response missing entries list");
+        }
+        countNote = ` (${parsed.entry_count ?? parsed.entries.length} entries)`;
+      }
+
+      const filename = `sanjaya_retasking_activity_log.${fmtNorm}`;
+      if (
+        typeof document.createElement === "function" &&
+        typeof Blob !== "undefined" &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+      ) {
+        const mime = fmtNorm === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8";
+        const blobUrl = URL.createObjectURL(new Blob([text], { type: mime }));
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        document.body?.appendChild?.(link);
+        link.click?.();
+        link.remove?.();
+        URL.revokeObjectURL?.(blobUrl);
+      }
+
+      this.exportFeedback = {
+        tone: "ok",
+        text: `Exported ${filename}${countNote} · SIMULATED log with PUBLIC/PREDICTED provenance.`,
+      };
+      return text;
+    } catch (err) {
+      this.exportFeedback = {
+        tone: "error",
+        text: `Activity log export failed: ${err?.message || "request failed"}`,
+      };
+      return null;
+    } finally {
+      this.exportInFlight = false;
+      this._renderExportControls();
     }
   }
 

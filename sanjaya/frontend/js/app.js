@@ -9,6 +9,84 @@ const POSITION_REFRESH_INTERVAL_MS = 2000; // Continuous SGP4 recalculation ever
 const BACKEND_SYNC_INTERVAL_MS = 30000;
 const MANUAL_REFRESH_COOLDOWN_MS = 15000;
 
+export function setSystemStatusFeedback(statusLabel, { tone = "normal", title = "" } = {}) {
+  const statusText = document.querySelector("#system-status-text");
+  const statusDot = document.querySelector("#system-status-dot");
+
+  if (statusText) {
+    statusText.textContent = statusLabel;
+    if (title) statusText.title = title;
+  }
+  if (statusDot?.classList) {
+    statusDot.classList.toggle("error", tone === "error");
+    statusDot.classList.toggle("warn", tone === "warn");
+  }
+}
+
+export function createManualRefreshHandler({
+  readJson,
+  dashboard,
+  globe,
+  isBackendAvailable,
+  cooldownMs = 15000,
+  nowFn = () => Date.now(),
+}) {
+  let lastManualRefreshMs = 0;
+
+  return async function onManualRefresh() {
+    const btn = document.querySelector("#refresh-data");
+    const nowMs = nowFn();
+    if (lastManualRefreshMs > 0 && nowMs - lastManualRefreshMs < cooldownMs) {
+      const waitSec = Math.max(1, Math.ceil((cooldownMs - (nowMs - lastManualRefreshMs)) / 1000));
+      const msg = `Rate-limit cooldown: wait ${waitSec}s`;
+      if (btn) btn.title = msg;
+      setSystemStatusFeedback(`REFRESH COOLDOWN (${waitSec}s)`, { tone: "warn", title: msg });
+      return { ok: false, cooldown: true, waitSec };
+    }
+    lastManualRefreshMs = nowMs;
+
+    if (!isBackendAvailable()) {
+      const msg = "Static mode: start `python -m backend.main` for live provider refresh";
+      if (btn) btn.title = msg;
+      setSystemStatusFeedback("STATIC MODE", { tone: "warn", title: msg });
+      return { ok: false, staticMode: true };
+    }
+
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "↻ Updating…";
+    }
+
+    try {
+      const refreshRes = await readJson("/api/refresh", { method: "POST" });
+      if (refreshRes.refreshed) {
+        const fullState = await readJson("/api/state");
+        dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
+        globe?.updateCatalogueData?.(fullState.positions, fullState.catalogue);
+        dashboard.setFreshness(fullState.freshness);
+      } else if (refreshRes.freshness) {
+        dashboard.setFreshness(refreshRes.freshness);
+      }
+
+      const reason = refreshRes.reason || (refreshRes.refreshed ? "Refresh completed" : "Refresh skipped by server policy");
+      if (btn) btn.title = reason;
+      const statusText = document.querySelector("#system-status-text");
+      if (statusText && reason) statusText.title = reason;
+      return { ok: true, refreshed: Boolean(refreshRes.refreshed), reason };
+    } catch (err) {
+      const reason = err?.message || "Manual refresh failed";
+      if (btn) btn.title = reason;
+      setSystemStatusFeedback("REFRESH FAILED", { tone: "error", title: reason });
+      return { ok: false, error: reason };
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "↻ Refresh";
+      }
+    }
+  };
+}
+
 async function readJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
   if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
@@ -65,6 +143,7 @@ async function initialize() {
   renderLearnView(document.querySelector("#learn-workspace"));
   globe.onSelect = (noradId) => dashboard.selectObject(noradId);
   dashboard.onViewChange = (view) => {
+    globe.setGroundStationVisible?.(view === "retasking");
     if (view === "retasking") {
       retasking.onViewActivated();
     } else if (view === "learn") {
@@ -79,7 +158,6 @@ async function initialize() {
   const fallbackBanner = document.querySelector("#globe-fallback");
 
   let backendApiAvailable = false;
-  let lastManualRefreshMs = 0;
 
   async function loadInitialPayload() {
     try {
@@ -133,6 +211,7 @@ async function initialize() {
 
     dashboard.setData(data.catalogue, data.positions, data.events);
     dashboard.setFreshness(data.freshness);
+    dashboard.setBackendAvailable?.(backendApiAvailable);
     retasking.setBackendAvailable(backendApiAvailable);
     globe.plotObjects(data.positions, data.catalogue);
 
@@ -199,52 +278,20 @@ async function initialize() {
       }, BACKEND_SYNC_INTERVAL_MS);
     }
 
-    // Manual refresh control with client + server rate-limit protection
-    dashboard.onManualRefresh = async () => {
-      const btn = document.querySelector("#refresh-data");
-      const nowMs = Date.now();
-      if (nowMs - lastManualRefreshMs < MANUAL_REFRESH_COOLDOWN_MS) {
-        const waitSec = Math.ceil((MANUAL_REFRESH_COOLDOWN_MS - (nowMs - lastManualRefreshMs)) / 1000);
-        if (btn) btn.title = `Rate-limit cooldown: wait ${waitSec}s`;
-        return;
-      }
-      lastManualRefreshMs = nowMs;
-
-      if (!backendApiAvailable) {
-        if (btn) btn.title = "Static mode: start backend.main for live provider refresh";
-        return;
-      }
-
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "↻ Updating…";
-      }
-      try {
-        const refreshRes = await readJson("/api/refresh", { method: "POST" });
-        if (refreshRes.refreshed) {
-          const fullState = await readJson("/api/state");
-          dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
-          globe.updateCatalogueData(fullState.positions, fullState.catalogue);
-          dashboard.setFreshness(fullState.freshness);
-        } else if (refreshRes.freshness) {
-          dashboard.setFreshness(refreshRes.freshness);
-        }
-        if (btn) {
-          btn.title = refreshRes.reason || "Refresh completed";
-        }
-      } catch (err) {
-        console.warn("[SANJAYA] Manual refresh failed:", err);
-      } finally {
-        if (btn) {
-          btn.disabled = false;
-          btn.textContent = "↻ Refresh";
-        }
-      }
-    };
+    // Manual refresh control with client + server rate-limit protection and visible feedback
+    dashboard.onManualRefresh = createManualRefreshHandler({
+      readJson,
+      dashboard,
+      globe,
+      isBackendAvailable: () => backendApiAvailable,
+      cooldownMs: MANUAL_REFRESH_COOLDOWN_MS,
+    });
   } catch (error) {
     console.error(error);
     dashboard.showError(error.message);
   }
 }
 
-initialize();
+if (typeof window !== "undefined") {
+  initialize();
+}

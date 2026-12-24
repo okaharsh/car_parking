@@ -332,3 +332,103 @@ export function getBenchmarkControlState({
     canJump,
   };
 }
+
+function finiteOrNull(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function eventObjectMatchesSearch(obj, query) {
+  if (!obj || typeof obj !== "object") return false;
+  const fields = [
+    obj.object_name,
+    obj.OBJECT_NAME,
+    obj.norad_cat_id,
+    obj.NORAD_CAT_ID,
+    obj.object_id,
+    obj.OBJECT_ID,
+  ];
+  return fields.some((val) => val !== null && val !== undefined && String(val).toLowerCase().includes(query));
+}
+
+export function filterAndSortConjunctionEvents(
+  events,
+  { band = "all", sortBy = "miss", search = "", retaskingOnly = false } = {},
+) {
+  if (!Array.isArray(events)) return [];
+
+  const bandNorm = String(band ?? "all").trim().toLowerCase() || "all";
+  const sortNorm = String(sortBy ?? "miss").trim().toLowerCase() || "miss";
+  const searchNorm = String(search ?? "").trim().toLowerCase();
+  const onlyRetasking = Boolean(retaskingOnly) || bandNorm === "retasking";
+
+  const filtered = events.filter((event) => {
+    if (!event || typeof event !== "object") return false;
+    if (onlyRetasking && !event.retasking_supported) return false;
+    if (!onlyRetasking && bandNorm !== "all") {
+      const riskText = String(event.risk_band ?? "").toLowerCase();
+      if (!riskText.includes(bandNorm)) return false;
+    }
+    if (searchNorm) {
+      const matchA = eventObjectMatchesSearch(event.object_a, searchNorm);
+      const matchB = eventObjectMatchesSearch(event.object_b, searchNorm);
+      if (!matchA && !matchB) return false;
+    }
+    return true;
+  });
+
+  return [...filtered].sort((a, b) => {
+    if (sortNorm === "tca") {
+      const ta = Date.parse(a?.tca_utc);
+      const tb = Date.parse(b?.tca_utc);
+      const va = Number.isFinite(ta) ? ta : Number.POSITIVE_INFINITY;
+      const vb = Number.isFinite(tb) ? tb : Number.POSITIVE_INFINITY;
+      return va - vb;
+    }
+    if (sortNorm === "velocity") {
+      const va = finiteOrNull(a?.relative_velocity_km_s);
+      const vb = finiteOrNull(b?.relative_velocity_km_s);
+      const na = va !== null ? va : Number.NEGATIVE_INFINITY;
+      const nb = vb !== null ? vb : Number.NEGATIVE_INFINITY;
+      return nb - na;
+    }
+    const ma = finiteOrNull(a?.miss_distance_km);
+    const mb = finiteOrNull(b?.miss_distance_km);
+    const na = ma !== null ? ma : Number.POSITIVE_INFINITY;
+    const nb = mb !== null ? mb : Number.POSITIVE_INFINITY;
+    return na - nb;
+  });
+}
+
+export function formatN2YOComparisonSummary(n2yoPayload, sgp4Object = null) {
+  if (!n2yoPayload || typeof n2yoPayload !== "object") {
+    return "EXTERNAL N2YO: NOT CONFIGURED — No comparison payload available.";
+  }
+
+  if (n2yoPayload.available !== true) {
+    const reason = String(n2yoPayload.reason || n2yoPayload.error || "Unavailable").trim();
+    if (/not configured/i.test(reason)) {
+      return `EXTERNAL N2YO: NOT CONFIGURED — ${reason}`;
+    }
+    return `EXTERNAL N2YO: Unavailable — ${reason}`;
+  }
+
+  const geo = n2yoPayload.geodetic && typeof n2yoPayload.geodetic === "object"
+    ? n2yoPayload.geodetic
+    : n2yoPayload;
+  const lat = finiteOrNull(geo.lat_deg);
+  const lon = finiteOrNull(geo.lon_deg);
+  const alt = finiteOrNull(geo.alt_km);
+  const latText = lat !== null ? `${lat.toFixed(2)}°` : "—";
+  const lonText = lon !== null ? `${lon.toFixed(2)}°` : "—";
+  const altText = alt !== null ? `${alt.toFixed(1)} km` : "—";
+  const tsText = n2yoPayload.timestamp_utc ? formatUtcCompact(n2yoPayload.timestamp_utc) : "—";
+
+  const base = `EXTERNAL N2YO: Lat ${latText}, Lon ${lonText}, Alt ${altText} @ ${tsText}`;
+  const sgp4Ts = sgp4Object?.propagations?.current_utc?.timestamp;
+  if (sgp4Ts) {
+    return `${base} · SGP4 ref @ ${formatUtcCompact(sgp4Ts)}`;
+  }
+  return base;
+}

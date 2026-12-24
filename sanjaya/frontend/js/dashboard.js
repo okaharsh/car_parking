@@ -6,6 +6,10 @@ import {
   hasValidPropagatedState,
   parseUtcTimestampMs,
 } from "./orbit_math.js";
+import {
+  filterAndSortConjunctionEvents,
+  formatN2YOComparisonSummary,
+} from "./retasking_helpers.js";
 
 export {
   classifyCatalogueRecord,
@@ -108,16 +112,32 @@ export function renderConjunctionPairCellHtml(event) {
 export function renderEventIdentityHtml(event) {
   const a = normalizeObjectIdentity(event?.object_a);
   const b = normalizeObjectIdentity(event?.object_b);
-  const renderCard = (obj, label, roleClass) => `
+  const formatCompactEpoch = (value) => {
+    const ms = parseUtcTimestampMs(value);
+    if (ms == null) return String(value);
+    return `${new Date(ms).toISOString().replace("T", " ").slice(0, 19)} UTC`;
+  };
+  const renderCard = (rawObj, obj, label, roleClass) => {
+    const epochRaw = cleanIdentityField(rawObj?.epoch ?? rawObj?.EPOCH);
+    const freshnessRaw = cleanIdentityField(rawObj?.data_freshness ?? rawObj?.DATA_FRESHNESS);
+    let extraHtml = "";
+    if (epochRaw || freshnessRaw) {
+      const epochText = epochRaw ? formatCompactEpoch(epochRaw) : "Not available";
+      const freshnessText = freshnessRaw || "Not available";
+      extraHtml = `
+      <div class="event-obj-meta-extra">Epoch: ${escapeHtml(epochText)} · Freshness: <span class="event-freshness-tag">${escapeHtml(freshnessText)}</span> · No OMM Cov</div>`;
+    }
+    return `
     <div class="event-obj-card ${roleClass}">
       <span class="event-obj-role">${escapeHtml(label)}</span>
       <strong class="event-obj-name">${escapeHtml(obj.name)}</strong>
       <div class="event-obj-ids">
         <span>NORAD ${escapeHtml(obj.norad)}</span>
         <span>COSPAR ${escapeHtml(obj.objectId)}</span>
-      </div>
+      </div>${extraHtml}
     </div>`;
-  return `${renderCard(a, "OBJECT A", "event-obj-a")}${renderCard(b, "OBJECT B", "event-obj-b")}`;
+  };
+  return `${renderCard(event?.object_a, a, "OBJECT A", "event-obj-a")}${renderCard(event?.object_b, b, "OBJECT B", "event-obj-b")}`;
 }
 
 export class Dashboard {
@@ -129,6 +149,10 @@ export class Dashboard {
     this.positionsByNorad = new Map();
     this.filteredObjects = [];
     this.activeFilter = "all";
+    this.eventFilters = { band: "all", sortBy: "miss", search: "" };
+    this.backendAvailable = true;
+    this.exportInFlight = false;
+    this.n2yoInFlight = false;
     this.selectedNorad = null;
     this.selectedEventIds = null;
     this.freshness = null;
@@ -139,6 +163,12 @@ export class Dashboard {
     this.objectSearch = document.querySelector("#object-search");
     this.objectList = document.querySelector("#object-list");
     this.listEmpty = document.querySelector("#list-empty");
+  }
+
+  setBackendAvailable(available) {
+    this.backendAvailable = Boolean(available);
+    this._syncExportButtons();
+    this._syncN2YOControls();
   }
 
   closeEventDetail() {
@@ -274,6 +304,28 @@ export class Dashboard {
         }
       });
     }
+
+    document.querySelector("#events-band-filter")?.addEventListener("change", (event) => {
+      this.eventFilters.band = event.target?.value || "all";
+      this.renderEvents();
+    });
+    document.querySelector("#events-sort-by")?.addEventListener("change", (event) => {
+      this.eventFilters.sortBy = event.target?.value || "miss";
+      this.renderEvents();
+    });
+    document.querySelector("#events-search")?.addEventListener("input", (event) => {
+      this.eventFilters.search = event.target?.value || "";
+      this.renderEvents();
+    });
+    document.querySelector("#events-export-csv-btn")?.addEventListener("click", () => {
+      this.exportConjunctions("csv");
+    });
+    document.querySelector("#events-export-json-btn")?.addEventListener("click", () => {
+      this.exportConjunctions("json");
+    });
+    document.querySelector("#n2yo-compare-btn")?.addEventListener("click", () => {
+      this.compareSelectedWithN2YO();
+    });
   }
 
   setData(catalogue, positionData, eventsData) {
@@ -404,6 +456,8 @@ export class Dashboard {
     if (noteEl && freshness.prediction_notice) {
       noteEl.textContent = freshness.prediction_notice;
     }
+
+    this._syncN2YOControls();
   }
 
   refreshSelectedTelemetry(propagationUtcIso = null) {
@@ -552,25 +606,296 @@ export class Dashboard {
       ? sourceGroups.map((group) => `<span class="source-chip">${escapeHtml(group)}</span>`).join("")
       : '<span class="source-chip">No source metadata</span>';
 
+    this._resetN2YOResult();
+    this._syncN2YOControls();
+
     if (positionObject || catalogueRecord) {
       this.globe.showTrajectory(norad, catalogueRecord || null);
     }
   }
 
-  renderEvents() {
-    const events = this.eventsData?.events || [];
-    document.querySelector("#events-count").textContent = String(events.length);
-    const body = document.querySelector("#events-body");
-    const empty = document.querySelector("#events-empty");
-    body.innerHTML = "";
-    empty.hidden = events.length !== 0;
+  _resetN2YOResult() {
+    const resultEl = document.querySelector("#n2yo-compare-result");
+    if (!resultEl) return;
+    if (this.freshness?.sources?.n2yo?.configured === false) {
+      resultEl.hidden = false;
+      resultEl.className = "n2yo-compare-result muted";
+      resultEl.textContent = "NOT CONFIGURED";
+    } else {
+      resultEl.hidden = true;
+      resultEl.className = "n2yo-compare-result";
+      resultEl.textContent = "";
+    }
+  }
 
-    const scopeEl = document.querySelector("#events-scope");
-    if (scopeEl) {
-      scopeEl.textContent = describeScreeningScope(this.eventsData?.metadata, Math.min(events.length, EVENT_ROW_LIMIT));
+  _syncN2YOControls() {
+    const btn = document.querySelector("#n2yo-compare-btn");
+    const resultEl = document.querySelector("#n2yo-compare-result");
+    const configured = Boolean(this.freshness?.sources?.n2yo?.configured);
+
+    if (btn) {
+      btn.disabled = this.n2yoInFlight || !this.backendAvailable || !configured || !this.selectedNorad;
+      btn.textContent = this.n2yoInFlight ? "Checking N2YO…" : "Compare N2YO Position";
+      if (!this.backendAvailable) {
+        btn.title = "Backend API unavailable in static mode";
+      } else if (!configured) {
+        btn.title = "N2YO_API_KEY not configured on backend";
+      } else if (!this.selectedNorad) {
+        btn.title = "Select an orbital object to compare";
+      } else {
+        btn.title = "Fetch optional external N2YO position for this NORAD ID";
+      }
     }
 
-    for (const event of events.slice(0, EVENT_ROW_LIMIT)) {
+    if (resultEl && !this.n2yoInFlight) {
+      if (this.freshness?.sources?.n2yo?.configured === false && (!resultEl.textContent || resultEl.hidden)) {
+        resultEl.hidden = false;
+        resultEl.className = "n2yo-compare-result muted";
+        resultEl.textContent = "NOT CONFIGURED";
+      } else if (
+        configured &&
+        (resultEl.textContent === "NOT CONFIGURED" || resultEl.textContent.startsWith("EXTERNAL N2YO: NOT CONFIGURED"))
+      ) {
+        resultEl.hidden = true;
+        resultEl.className = "n2yo-compare-result";
+        resultEl.textContent = "";
+      }
+    }
+  }
+
+  async compareSelectedWithN2YO() {
+    const resultEl = document.querySelector("#n2yo-compare-result");
+    if (!this.selectedNorad) {
+      if (resultEl) {
+        resultEl.hidden = false;
+        resultEl.className = "n2yo-compare-result muted";
+        resultEl.textContent = "Select an object first.";
+      }
+      return null;
+    }
+
+    const configured = Boolean(this.freshness?.sources?.n2yo?.configured);
+    if (!configured) {
+      if (resultEl) {
+        resultEl.hidden = false;
+        resultEl.className = "n2yo-compare-result muted";
+        resultEl.textContent = formatN2YOComparisonSummary({
+          available: false,
+          reason: "N2YO_API_KEY not configured on backend",
+        });
+      }
+      this._syncN2YOControls();
+      return null;
+    }
+
+    if (!this.backendAvailable) {
+      if (resultEl) {
+        resultEl.hidden = false;
+        resultEl.className = "n2yo-compare-result error";
+        resultEl.textContent = formatN2YOComparisonSummary({
+          available: false,
+          reason: "Backend API unavailable in static mode",
+        });
+      }
+      this._syncN2YOControls();
+      return null;
+    }
+
+    if (this.n2yoInFlight) return null;
+
+    const targetNorad = this.selectedNorad;
+    this.n2yoInFlight = true;
+    this._syncN2YOControls();
+    if (resultEl) {
+      resultEl.hidden = false;
+      resultEl.className = "n2yo-compare-result muted";
+      resultEl.textContent = "Querying N2YO cross-check…";
+    }
+
+    try {
+      const response = await fetch(`/api/compare/n2yo?norad_id=${encodeURIComponent(targetNorad)}`, {
+        cache: "no-store",
+      });
+      const text = typeof response.text === "function"
+        ? await response.text()
+        : JSON.stringify(await response.json());
+      let payload = null;
+      try {
+        payload = text ? JSON.parse(text) : null;
+      } catch {
+        payload = null;
+      }
+      if (!response.ok) {
+        const reason = payload?.reason || payload?.error || `HTTP ${response.status}`;
+        throw new Error(reason);
+      }
+      if (!payload || typeof payload !== "object") {
+        throw new Error("Invalid JSON response from /api/compare/n2yo");
+      }
+
+      if (this.selectedNorad === targetNorad && resultEl) {
+        const sgp4Object = this.positionsByNorad.get(targetNorad) || null;
+        resultEl.hidden = false;
+        resultEl.className = payload.available === true
+          ? "n2yo-compare-result ok"
+          : "n2yo-compare-result muted";
+        resultEl.textContent = formatN2YOComparisonSummary(payload, sgp4Object);
+      }
+      return payload;
+    } catch (err) {
+      if (this.selectedNorad === targetNorad && resultEl) {
+        resultEl.hidden = false;
+        resultEl.className = "n2yo-compare-result error";
+        resultEl.textContent = formatN2YOComparisonSummary({
+          available: false,
+          reason: err?.message || "N2YO request failed",
+        });
+      }
+      return null;
+    } finally {
+      this.n2yoInFlight = false;
+      this._syncN2YOControls();
+    }
+  }
+
+  _syncExportButtons(totalEventsCount = null) {
+    const count = totalEventsCount != null ? totalEventsCount : (this.eventsData?.events || []).length;
+    const enabled = Boolean(this.backendAvailable) && count > 0 && !this.exportInFlight;
+    const disabledReason = !this.backendAvailable
+      ? "Backend conjunction export unavailable in static mode"
+      : count === 0
+        ? "No conjunction events to export"
+        : "";
+
+    for (const [sel, fmt] of [
+      ["#events-export-csv-btn", "CSV"],
+      ["#events-export-json-btn", "JSON"],
+    ]) {
+      const btn = document.querySelector(sel);
+      if (!btn) continue;
+      btn.disabled = !enabled;
+      btn.title = enabled ? `Export conjunction events (${fmt})` : disabledReason;
+    }
+  }
+
+  _setExportStatus(message, { error = false, hidden = false } = {}) {
+    const statusEl = document.querySelector("#events-export-status");
+    if (!statusEl) return;
+    statusEl.hidden = hidden;
+    statusEl.className = error ? "events-export-status error" : "events-export-status";
+    statusEl.textContent = message;
+  }
+
+  async exportConjunctions(format = "csv") {
+    const fmtNorm = String(format || "csv").trim().toLowerCase();
+    if (fmtNorm !== "csv" && fmtNorm !== "json") return null;
+
+    const events = this.eventsData?.events || [];
+    if (!this.backendAvailable) {
+      this._setExportStatus("Export unavailable: backend API offline.", { error: true });
+      return null;
+    }
+    if (events.length === 0) {
+      this._setExportStatus("No conjunction events available to export.", { error: true });
+      return null;
+    }
+    if (this.exportInFlight) return null;
+
+    const params = new URLSearchParams({ format: fmtNorm });
+    const band = String(this.eventFilters?.band || "all").trim().toLowerCase();
+    if (band === "high" || band === "medium" || band === "low") {
+      params.set("band", band);
+    }
+    const url = `/api/conjunctions/export?${params.toString()}`;
+
+    this.exportInFlight = true;
+    this._syncExportButtons(events.length);
+    this._setExportStatus(`Exporting ${fmtNorm.toUpperCase()}…`);
+
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      const text = typeof response.text === "function"
+        ? await response.text()
+        : JSON.stringify(await response.json(), null, 2);
+
+      if (!response.ok) {
+        let errMsg = `${url} returned HTTP ${response.status}`;
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed?.error) errMsg = parsed.error;
+        } catch {
+          // ignore non-JSON error bodies
+        }
+        throw new Error(errMsg);
+      }
+
+      if (fmtNorm === "json") {
+        JSON.parse(text);
+      }
+
+      const bandSuffix = band === "high" || band === "medium" || band === "low" ? `_${band}` : "";
+      const filename = `sanjaya_conjunctions${bandSuffix}.${fmtNorm}`;
+      if (
+        typeof document.createElement === "function" &&
+        typeof Blob !== "undefined" &&
+        typeof URL !== "undefined" &&
+        typeof URL.createObjectURL === "function"
+      ) {
+        const mime = fmtNorm === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8";
+        const blobUrl = URL.createObjectURL(new Blob([text], { type: mime }));
+        const link = document.createElement("a");
+        link.href = blobUrl;
+        link.download = filename;
+        document.body?.appendChild?.(link);
+        link.click?.();
+        link.remove?.();
+        URL.revokeObjectURL?.(blobUrl);
+      }
+
+      this._setExportStatus(`Exported ${filename}`);
+      return text;
+    } catch (err) {
+      this._setExportStatus(`Export failed: ${err?.message || "request failed"}`, { error: true });
+      return null;
+    } finally {
+      this.exportInFlight = false;
+      this._syncExportButtons(events.length);
+    }
+  }
+
+  renderEvents() {
+    const events = this.eventsData?.events || [];
+    const filtered = filterAndSortConjunctionEvents(events, this.eventFilters);
+    const countEl = document.querySelector("#events-count");
+    if (countEl) {
+      countEl.textContent = filtered.length === events.length
+        ? String(events.length)
+        : `${filtered.length}/${events.length}`;
+    }
+
+    const body = document.querySelector("#events-body");
+    const empty = document.querySelector("#events-empty");
+    if (body) body.innerHTML = "";
+    if (empty) {
+      empty.hidden = filtered.length !== 0;
+      empty.textContent = events.length > 0 && filtered.length === 0
+        ? "No conjunction events match the current filter."
+        : "No conjunction events in the current data.";
+    }
+
+    const shownCount = Math.min(filtered.length, EVENT_ROW_LIMIT);
+    const scopeEl = document.querySelector("#events-scope");
+    if (scopeEl) {
+      const baseScope = describeScreeningScope(this.eventsData?.metadata, shownCount);
+      scopeEl.textContent = filtered.length === events.length
+        ? baseScope
+        : `${baseScope} Filtered view: ${filtered.length} of ${events.length} loaded events match.`;
+    }
+
+    this._syncExportButtons(events.length);
+    if (!body) return;
+
+    for (const event of filtered.slice(0, EVENT_ROW_LIMIT)) {
       const row = document.createElement("tr");
       row.dataset.ids = `${event.object_a.norad_cat_id},${event.object_b.norad_cat_id}`;
       row.innerHTML = `
@@ -608,12 +933,16 @@ export class Dashboard {
       const miss = formatNumber(event.miss_distance_km);
       const speed = formatNumber(event.relative_velocity_km_s);
       const bandUpper = String(event.risk_band || "").toUpperCase();
+      const thresholdKm = Number(this.eventsData?.metadata?.miss_threshold_km);
+      const screeningLimit = Number.isFinite(thresholdKm) && thresholdKm > 0 ? formatNumber(thresholdKm, 0) : "10";
       if (bandUpper.includes("HIGH")) {
         whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls inside the 1 km High screening threshold at ${speed} km/s relative speed.`;
       } else if (bandUpper.includes("MEDIUM")) {
         whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls inside the 5 km Medium screening threshold at ${speed} km/s relative speed.`;
+      } else if (bandUpper.includes("LOW")) {
+        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls in the 5–${screeningLimit} km Low screening range (within the ${screeningLimit} km screening threshold) at ${speed} km/s relative speed.`;
       } else {
-        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) lies inside the 25 km screening radius for situational awareness.`;
+        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) sits at or inside the ${screeningLimit} km active screening threshold at ${speed} km/s relative speed.`;
       }
     }
     document.querySelector("#event-explanation").textContent =

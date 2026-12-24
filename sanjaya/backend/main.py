@@ -4,6 +4,8 @@ propagation against current UTC, freshness reporting, and static frontend hostin
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 import mimetypes
@@ -45,6 +47,351 @@ mimetypes.add_type("font/woff2", ".woff2")
 
 def _utc_iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _parse_strict_int(raw: Any, field_name: str) -> int:
+    """Parse an integer strictly, rejecting booleans, floats, and fractional strings."""
+    if isinstance(raw, bool):
+        raise ValueError(f"invalid {field_name}: boolean is not a valid integer")
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            raise ValueError(f"invalid {field_name}: empty value")
+        try:
+            return int(text, 10)
+        except ValueError as exc:
+            raise ValueError(f"invalid {field_name}: expected integer, got {raw!r}") from exc
+    raise ValueError(f"invalid {field_name}: expected integer, got {type(raw).__name__}")
+
+
+def _parse_strict_pos_int(
+    raw: Any,
+    field_name: str,
+    *,
+    min_value: int = 1,
+    max_value: int | None = None,
+) -> int:
+    """Parse a bounded positive integer strictly."""
+    val = _parse_strict_int(raw, field_name)
+    if val < min_value:
+        raise ValueError(f"invalid {field_name}: must be >= {min_value}")
+    if max_value is not None and val > max_value:
+        raise ValueError(f"invalid {field_name}: must be <= {max_value}")
+    return val
+
+
+def _sanitize_csv_cell(value: Any) -> str:
+    """Neutralize spreadsheet formula-injection prefixes on text while preserving numeric values."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, (list, dict)):
+        text = json.dumps(value, ensure_ascii=False)
+    else:
+        text = str(value)
+    if not text:
+        return ""
+    stripped = text.lstrip()
+    if text[0] in ("=", "+", "-", "@", "\t", "\r") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
+def _build_retasking_activity_log(
+    service: SanjayaService,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Read-only export of the active single-pair retasking workflow activity log."""
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    state = service.get_retasking_service().get_state()
+    scenario = state.get("scenario") or {}
+    station = scenario.get("station") or {}
+    obs_log = list(state.get("observation_log") or [])
+    entries: list[dict[str, Any]] = []
+    for item in obs_log:
+        entries.append({
+            "slot": item.get("slot"),
+            "offset_seconds": item.get("offset_seconds"),
+            "timestamp_utc": item.get("timestamp_utc"),
+            "simulation_label": item.get("simulation_label", state.get("simulation_label", "SIMULATED")),
+            "policy": item.get("policy"),
+            "target": item.get("target"),
+            "norad_id": item.get("norad_id"),
+            "measurement_mode": item.get("measurement_mode"),
+            "light_time_model": item.get("light_time_model"),
+            "elevation_deg": item.get("elevation_deg"),
+            "azimuth_deg": item.get("azimuth_deg"),
+            "z_meas": item.get("z_meas"),
+            "h_pred": item.get("h_pred"),
+            "innovation": item.get("innovation"),
+            "nis": item.get("nis"),
+            "pre_pos_rss_std_km": item.get("pre_pos_rss_std_km"),
+            "post_pos_rss_std_km": item.get("post_pos_rss_std_km"),
+            "pre_vel_rss_std_km_s": item.get("pre_vel_rss_std_km_s"),
+            "post_vel_rss_std_km_s": item.get("post_vel_rss_std_km_s"),
+            "posterior_is_psd": item.get("posterior_is_psd"),
+        })
+    sim_label = state.get("simulation_label", "SIMULATED")
+    return {
+        "generated_utc": _utc_iso(now),
+        "simulation_label": sim_label,
+        "provenance": {
+            "catalogue_elements": "PUBLIC",
+            "orbital_propagation": "PREDICTED",
+            "sensor_observations": sim_label,
+            "ekf_reassessment": sim_label,
+            "notice": (
+                "Public OMM orbital elements (PUBLIC) with SGP4/Cowell+J2 PREDICTED trajectories "
+                "and SIMULATED Almaty LiDAR/EKF updates; not live sensor tracking."
+            ),
+        },
+        "scope": "single_pair",
+        "collision_probability_valid": False,
+        "autonomous_collision_avoidance": False,
+        "scenario": {
+            "norad_a": scenario.get("norad_a"),
+            "norad_b": scenario.get("norad_b"),
+            "name_a": scenario.get("name_a"),
+            "name_b": scenario.get("name_b"),
+            "station_name": station.get("name"),
+        },
+        "active_policy": state.get("active_policy"),
+        "detector_status": state.get("causal_anomaly_detector"),
+        "progress": state.get("progress"),
+        "entry_count": len(entries),
+        "entries": entries,
+    }
+
+
+def _activity_log_to_csv(payload: dict[str, Any]) -> str:
+    """Serialize the retasking activity log dict into formula-safe CSV text."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    headers = [
+        "slot",
+        "offset_seconds",
+        "timestamp_utc",
+        "simulation_label",
+        "catalogue_provenance",
+        "propagation_provenance",
+        "observation_provenance",
+        "scope",
+        "active_policy",
+        "policy",
+        "norad_a",
+        "name_a",
+        "norad_b",
+        "name_b",
+        "station_name",
+        "target",
+        "norad_id",
+        "measurement_mode",
+        "light_time_model",
+        "elevation_deg",
+        "azimuth_deg",
+        "nis",
+        "pre_pos_rss_std_km",
+        "post_pos_rss_std_km",
+        "pre_vel_rss_std_km_s",
+        "post_vel_rss_std_km_s",
+        "posterior_is_psd",
+        "z_meas",
+        "h_pred",
+        "innovation",
+    ]
+    writer.writerow(headers)
+    scenario = payload.get("scenario") or {}
+    provenance = payload.get("provenance") or {}
+    cat_prov = provenance.get("catalogue_elements", "PUBLIC")
+    prop_prov = provenance.get("orbital_propagation", "PREDICTED")
+    for entry in payload.get("entries") or []:
+        row = [
+            entry.get("slot"),
+            entry.get("offset_seconds"),
+            entry.get("timestamp_utc"),
+            entry.get("simulation_label"),
+            cat_prov,
+            prop_prov,
+            entry.get("simulation_label", payload.get("simulation_label", "SIMULATED")),
+            payload.get("scope"),
+            payload.get("active_policy"),
+            entry.get("policy"),
+            scenario.get("norad_a"),
+            scenario.get("name_a"),
+            scenario.get("norad_b"),
+            scenario.get("name_b"),
+            scenario.get("station_name"),
+            entry.get("target"),
+            entry.get("norad_id"),
+            entry.get("measurement_mode"),
+            entry.get("light_time_model"),
+            entry.get("elevation_deg"),
+            entry.get("azimuth_deg"),
+            entry.get("nis"),
+            entry.get("pre_pos_rss_std_km"),
+            entry.get("post_pos_rss_std_km"),
+            entry.get("pre_vel_rss_std_km_s"),
+            entry.get("post_vel_rss_std_km_s"),
+            entry.get("posterior_is_psd"),
+            entry.get("z_meas"),
+            entry.get("h_pred"),
+            entry.get("innovation"),
+        ]
+        writer.writerow([_sanitize_csv_cell(v) for v in row])
+    return buf.getvalue()
+
+
+def _parse_strict_bool_query(raw: str, field_name: str) -> bool:
+    """Parse a strict 'true' or 'false' query string value."""
+    normalized = raw.strip().lower()
+    if normalized == "true":
+        return True
+    if normalized == "false":
+        return False
+    raise ValueError(f"invalid {field_name}: expected 'true' or 'false', got {raw!r}")
+
+
+def _event_norad_ids(event: dict[str, Any]) -> tuple[int | None, int | None]:
+    """Safely extract integer NORAD IDs for object_a and object_b from an event."""
+    ids: list[int | None] = []
+    for key in ("object_a", "object_b"):
+        obj = event.get(key)
+        raw_id = obj.get("norad_cat_id") if isinstance(obj, dict) else None
+        try:
+            ids.append(int(raw_id) if raw_id is not None else None)
+        except (TypeError, ValueError):
+            ids.append(None)
+    return ids[0], ids[1]
+
+
+def _filter_conjunction_events(
+    events: list[dict[str, Any]],
+    params: dict[str, list[str]],
+) -> list[dict[str, Any]]:
+    """Filter conjunction events by validated risk_band, retasking_only, and norad_id params."""
+    band_filter: str | None = None
+    if "risk_band" in params:
+        band_filter = params["risk_band"][0].strip()
+        if not band_filter:
+            raise ValueError("invalid risk_band: empty value")
+
+    retask_filter: bool | None = None
+    if "retasking_only" in params:
+        retask_filter = _parse_strict_bool_query(params["retasking_only"][0], "retasking_only")
+
+    norad_filter: int | None = None
+    if "norad_id" in params:
+        norad_filter = _parse_strict_pos_int(params["norad_id"][0], "norad_id", min_value=1)
+
+    filtered: list[dict[str, Any]] = []
+    for event in events:
+        if band_filter is not None:
+            event_band = str(event.get("risk_band") or "").strip()
+            if event_band.lower() != band_filter.lower():
+                continue
+        if retask_filter is not None:
+            if bool(event.get("retasking_supported")) is not retask_filter:
+                continue
+        if norad_filter is not None:
+            if norad_filter not in _event_norad_ids(event):
+                continue
+        filtered.append(event)
+    return filtered
+
+
+def _build_conjunctions_payload(
+    service: SanjayaService,
+    params: dict[str, list[str]],
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Build filtered, bounded read-only response for GET /api/conjunctions."""
+    now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    snapshot = service.get_events_snapshot()
+    filtered = _filter_conjunction_events(snapshot["events"], params)
+
+    limit: int | None = None
+    if "limit" in params:
+        limit = _parse_strict_pos_int(params["limit"][0], "limit", min_value=1, max_value=500)
+
+    returned = filtered[:limit] if limit is not None else filtered
+    return {
+        "generated_utc": _utc_iso(now),
+        "provenance": {
+            "catalogue_elements": "PUBLIC",
+            "conjunction_screening": "PREDICTED",
+        },
+        "collision_probability_valid": False,
+        "autonomous_collision_avoidance": False,
+        "metadata": snapshot["metadata"],
+        "total_events": len(filtered),
+        "returned_events": len(returned),
+        "events": returned,
+    }
+
+
+def _conjunctions_to_csv(events: list[dict[str, Any]]) -> str:
+    """Serialize conjunction events into formula-safe CSV text."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    headers = [
+        "tca_utc",
+        "tca_at_window_edge",
+        "miss_distance_km",
+        "relative_velocity_km_s",
+        "range_rate_at_tca_km_s",
+        "risk_band",
+        "encounter_type",
+        "retasking_supported",
+        "catalogue_provenance",
+        "screening_provenance",
+        "collision_probability",
+        "object_a_name",
+        "object_a_norad_cat_id",
+        "object_a_object_id",
+        "object_a_epoch",
+        "object_a_data_freshness",
+        "object_b_name",
+        "object_b_norad_cat_id",
+        "object_b_object_id",
+        "object_b_epoch",
+        "object_b_data_freshness",
+        "screening_method",
+    ]
+    writer.writerow(headers)
+    for event in events:
+        obj_a = event.get("object_a") if isinstance(event.get("object_a"), dict) else {}
+        obj_b = event.get("object_b") if isinstance(event.get("object_b"), dict) else {}
+        row = [
+            event.get("tca_utc"),
+            event.get("tca_at_window_edge"),
+            event.get("miss_distance_km"),
+            event.get("relative_velocity_km_s"),
+            event.get("range_rate_at_tca_km_s"),
+            event.get("risk_band"),
+            event.get("encounter_type"),
+            event.get("retasking_supported"),
+            "PUBLIC",
+            "PREDICTED",
+            event.get("collision_probability") or "unavailable: OMM data provides no covariance",
+            obj_a.get("object_name"),
+            obj_a.get("norad_cat_id"),
+            obj_a.get("object_id"),
+            obj_a.get("epoch"),
+            obj_a.get("data_freshness"),
+            obj_b.get("object_name"),
+            obj_b.get("norad_cat_id"),
+            obj_b.get("object_id"),
+            obj_b.get("epoch"),
+            obj_b.get("data_freshness"),
+            event.get("screening_method"),
+        ]
+        writer.writerow([_sanitize_csv_cell(v) for v in row])
+    return buf.getvalue()
 
 
 class SanjayaService:
@@ -389,6 +736,82 @@ class SanjayaService:
             "events": events_copy,
         }
 
+    def get_events_snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "metadata": dict(self.events_data.get("metadata") or {}),
+                "events": list(self.events_data.get("events") or []),
+            }
+
+    def get_health_payload(self, now_utc: datetime | None = None) -> dict[str, Any]:
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        with self._lock:
+            freshness = self.compute_freshness(now)
+            catalogue_count = len(self.catalogue)
+            propagated_count = self.last_successful_propagation_count
+            conjunction_count = len(self.events_data.get("events") or [])
+        freshness_state = freshness["freshness_state"]
+        status = (
+            "degraded"
+            if freshness_state == "SOURCE UNAVAILABLE" or catalogue_count == 0
+            else "ok"
+        )
+        return {
+            "status": status,
+            "server_utc": _utc_iso(now),
+            "freshness_state": freshness_state,
+            "catalogue_count": catalogue_count,
+            "propagated_count": propagated_count,
+            "conjunction_count": conjunction_count,
+            "scope": "single_pair",
+            "collision_probability_valid": False,
+            "autonomous_collision_avoidance": False,
+            "provenance": {
+                "catalogue_elements": "PUBLIC",
+                "orbital_propagation": "PREDICTED",
+                "sensor_observations": "SIMULATED",
+            },
+        }
+
+    def get_object_payload(self, norad_id: int, now_utc: datetime | None = None) -> dict[str, Any] | None:
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        with self._lock:
+            matched_record: dict[str, Any] | None = None
+            for record in self.catalogue:
+                try:
+                    if int(record["NORAD_CAT_ID"]) == norad_id:
+                        matched_record = dict(record)
+                        break
+                except (KeyError, TypeError, ValueError):
+                    continue
+            if matched_record is None:
+                return None
+            positions = self.propagate_current_positions(now)
+
+        propagated_state: dict[str, Any] | None = None
+        for entry in positions.get("results") or []:
+            if entry.get("norad_cat_id") == norad_id:
+                current_utc = (entry.get("propagations") or {}).get("current_utc")
+                if current_utc is not None:
+                    propagated_state = {
+                        "timestamp": current_utc["timestamp"],
+                        "coordinate_frame": "TEME",
+                        "teme_position_km": current_utc["teme_position_km"],
+                        "teme_velocity_km_s": current_utc["teme_velocity_km_s"],
+                    }
+                break
+
+        return {
+            "norad_cat_id": norad_id,
+            "provenance": {
+                "orbital_elements": "PUBLIC",
+                "trajectory": "PREDICTED",
+            },
+            "record": matched_record,
+            "orbital_element_epoch": matched_record.get("EPOCH"),
+            "propagated_state": propagated_state,
+        }
+
     def get_retasking_service(self) -> RetaskingWorkflowService:
         with self._lock:
             if self._retasking_service is None:
@@ -411,6 +834,16 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
             body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_csv(self, csv_text: str, filename: str, status: int = HTTPStatus.OK) -> None:
+            body = csv_text.encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -472,13 +905,73 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                 })
                 return
 
+            if path == "/api/health":
+                self._send_json(service.get_health_payload())
+                return
+
+            if path.startswith("/api/objects/"):
+                raw_id = path[len("/api/objects/"):]
+                try:
+                    norad_id = _parse_strict_pos_int(raw_id, "norad_id", min_value=1)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                payload = service.get_object_payload(norad_id)
+                if payload is None:
+                    self._send_json({"error": f"Object {norad_id} not found in catalogue"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json(payload)
+                return
+
+            if path == "/api/conjunctions":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    self._send_json(_build_conjunctions_payload(service, params))
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/conjunctions/export":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                fmt = (params["format"][0] if "format" in params else "json").strip().lower()
+                if fmt not in ("json", "csv"):
+                    self._send_json(
+                        {"error": f"Invalid format {fmt!r}: expected 'json' or 'csv'"},
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                try:
+                    now = datetime.now(timezone.utc)
+                    snapshot = service.get_events_snapshot()
+                    filtered = _filter_conjunction_events(snapshot["events"], params)
+                    if fmt == "csv":
+                        self._send_csv(
+                            _conjunctions_to_csv(filtered),
+                            "sanjaya_conjunction_events.csv",
+                        )
+                    else:
+                        self._send_json({
+                            "generated_utc": _utc_iso(now),
+                            "provenance": {
+                                "catalogue_elements": "PUBLIC",
+                                "conjunction_screening": "PREDICTED",
+                            },
+                            "collision_probability_valid": False,
+                            "autonomous_collision_avoidance": False,
+                            "entries_count": len(filtered),
+                            "events": filtered,
+                        })
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
             if path == "/api/compare/n2yo":
-                params = parse_qs(parsed.query)
+                params = parse_qs(parsed.query, keep_blank_values=True)
                 norad_raw = (params.get("norad_id") or [""])[0]
                 try:
-                    norad_id = int(norad_raw)
-                except ValueError:
-                    self._send_json({"available": False, "error": "invalid norad_id"}, HTTPStatus.BAD_REQUEST)
+                    norad_id = _parse_strict_pos_int(norad_raw, "norad_id", min_value=1)
+                except ValueError as exc:
+                    self._send_json({"available": False, "error": str(exc)}, HTTPStatus.BAD_REQUEST)
                     return
                 self._send_json(service.n2yo.fetch_position(norad_id))
                 return
@@ -512,12 +1005,39 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                 return
 
             if path == "/api/retasking/compare":
-                params = parse_qs(parsed.query)
+                params = parse_qs(parsed.query, keep_blank_values=True)
                 try:
-                    n_trials = int((params.get("n_trials") or ["1"])[0])
-                    seed_raw = (params.get("seed") or [None])[0]
-                    seed_val = int(seed_raw) if seed_raw is not None else None
+                    raw_trials = params["n_trials"][0] if "n_trials" in params else "1"
+                    n_trials = _parse_strict_pos_int(
+                        raw_trials,
+                        "n_trials",
+                        min_value=1,
+                        max_value=50,
+                    )
+                    seed_val = _parse_strict_int(params["seed"][0], "seed") if "seed" in params else None
                     self._send_json(service.get_retasking_service().get_policy_comparison(n_trials=n_trials, seed=seed_val))
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/activity-log":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                fmt = (params["format"][0] if "format" in params else "json").strip().lower()
+                if fmt not in ("json", "csv"):
+                    self._send_json(
+                        {"error": f"Invalid format {fmt!r}: expected 'json' or 'csv'"},
+                        HTTPStatus.BAD_REQUEST,
+                    )
+                    return
+                try:
+                    payload = _build_retasking_activity_log(service)
+                    if fmt == "csv":
+                        self._send_csv(
+                            _activity_log_to_csv(payload),
+                            "sanjaya_retasking_activity_log.csv",
+                        )
+                    else:
+                        self._send_json(payload)
                 except (ValueError, KeyError) as exc:
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
@@ -546,8 +1066,18 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
             parsed = urlparse(self.path)
             path = parsed.path
             if path == "/api/refresh":
-                result = service.refresh_catalogue()
-                self._send_json(result)
+                try:
+                    body = self._read_json_body()
+                    unknown = set(body.keys()) - {"run_screening"}
+                    if unknown:
+                        raise ValueError(f"Unsupported refresh parameters: {sorted(unknown)}")
+                    if "run_screening" in body and not isinstance(body["run_screening"], bool):
+                        raise ValueError("Invalid 'run_screening': expected boolean")
+                    run_screening = bool(body.get("run_screening", True))
+                    result = service.refresh_catalogue(run_screening=run_screening)
+                    self._send_json(result)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
 
             if path == "/api/retasking/policy":
@@ -605,9 +1135,14 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
             if path == "/api/retasking/compare":
                 try:
                     body = self._read_json_body()
-                    n_trials = int(body.get("n_trials", 1))
+                    n_trials = _parse_strict_pos_int(
+                        body.get("n_trials", 1),
+                        "n_trials",
+                        min_value=1,
+                        max_value=50,
+                    )
                     seed_raw = body.get("seed")
-                    seed_val = int(seed_raw) if seed_raw is not None else None
+                    seed_val = _parse_strict_int(seed_raw, "seed") if seed_raw is not None else None
                     self._send_json(service.get_retasking_service().get_policy_comparison(n_trials=n_trials, seed=seed_val))
                 except (ValueError, KeyError, TypeError) as exc:
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
