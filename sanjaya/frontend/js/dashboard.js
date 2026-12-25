@@ -159,6 +159,9 @@ export class Dashboard {
     this.activeView = "operational";
     this.onManualRefresh = null;
     this.onViewChange = null;
+    this.onOpenDecisionLab = null;
+    this.onSelectableEventsChange = null;
+    this.selectedEventObj = null;
 
     this.objectSearch = document.querySelector("#object-search");
     this.objectList = document.querySelector("#object-list");
@@ -205,7 +208,7 @@ export class Dashboard {
 
   setActiveView(view = "operational") {
     if (this.selectedEventIds) this.closeEventDetail();
-    const validViews = new Set(["operational", "catalogue", "conjunctions", "retasking", "learn"]);
+    const validViews = new Set(["operational", "catalogue", "conjunctions", "retasking", "decision-lab", "learn"]);
     const nextView = validViews.has(view) ? view : "operational";
     this.activeView = nextView;
     document.querySelectorAll(".nav-item").forEach((item) => {
@@ -219,6 +222,9 @@ export class Dashboard {
     const workspace = document.querySelector("#retasking-workspace");
     if (rail) rail.hidden = !isRetasking;
     if (workspace) workspace.hidden = !isRetasking;
+
+    const decisionLabWorkspace = document.querySelector("#decision-lab-workspace");
+    if (decisionLabWorkspace) decisionLabWorkspace.hidden = nextView !== "decision-lab";
 
     const learnWorkspace = document.querySelector("#learn-workspace");
     if (learnWorkspace) learnWorkspace.hidden = nextView !== "learn";
@@ -262,6 +268,12 @@ export class Dashboard {
     });
     document.querySelector("#investigate-in-retasking")?.addEventListener("click", () => {
       this.setActiveView("retasking");
+    });
+    document.querySelector("#investigate-in-decision-lab")?.addEventListener("click", () => {
+      if (typeof this.onOpenDecisionLab === "function" && this.selectedEventObj) {
+        this.onOpenDecisionLab(this.selectedEventObj);
+      }
+      this.setActiveView("decision-lab");
     });
     document.querySelector("#zoom-in").addEventListener("click", () => this.globe.zoom(-0.28));
     document.querySelector("#zoom-out").addEventListener("click", () => this.globe.zoom(0.28));
@@ -883,7 +895,8 @@ export class Dashboard {
         : "No conjunction events in the current data.";
     }
 
-    const shownCount = Math.min(filtered.length, EVENT_ROW_LIMIT);
+    const selectableEvents = filtered.slice(0, EVENT_ROW_LIMIT);
+    const shownCount = selectableEvents.length;
     const scopeEl = document.querySelector("#events-scope");
     if (scopeEl) {
       const baseScope = describeScreeningScope(this.eventsData?.metadata, shownCount);
@@ -893,9 +906,12 @@ export class Dashboard {
     }
 
     this._syncExportButtons(events.length);
+    if (typeof this.onSelectableEventsChange === "function") {
+      this.onSelectableEventsChange(selectableEvents);
+    }
     if (!body) return;
 
-    for (const event of filtered.slice(0, EVENT_ROW_LIMIT)) {
+    for (const event of selectableEvents) {
       const row = document.createElement("tr");
       row.dataset.ids = `${event.object_a.norad_cat_id},${event.object_b.norad_cat_id}`;
       row.innerHTML = `
@@ -911,6 +927,7 @@ export class Dashboard {
   }
 
   selectEvent(event, row) {
+    this.selectedEventObj = event || null;
     document.querySelectorAll("#events-body tr").forEach((item) => item.classList.remove("active"));
     row.classList.add("active");
 

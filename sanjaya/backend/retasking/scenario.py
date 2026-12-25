@@ -43,6 +43,62 @@ def load_retasking_reference_pair(path: Path = RETASKING_REFERENCE_PATH) -> list
     return [dict(rec) for rec in records]
 
 
+# Below this relative speed (1 mm/s) the straight-line closest approach and the encounter
+# plane are numerical noise, so the pair is treated as not moving relative to each other.
+MIN_RELATIVE_SPEED_KM_S = 1e-6
+
+
+def require_shape(value: Any, shape: tuple[int, ...], name: str) -> np.ndarray:
+    """``value`` as a finite float array of exactly ``shape``; anything else is rejected.
+
+    Without this a short state slices to an empty velocity, which looks like a pair
+    with no relative motion and yields a plausible answer.
+    """
+    try:
+        array = np.asarray(value, dtype=np.float64)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be numbers with shape {shape}") from exc
+    if array.shape != shape:
+        raise ValueError(f"{name} must have shape {shape}, got {array.shape}")
+    if not np.isfinite(array).all():
+        raise ValueError(f"{name} must be finite")
+    return array
+
+
+def relative_motion_is_degenerate(relative_velocity: np.ndarray) -> bool:
+    return float(np.linalg.norm(relative_velocity)) < MIN_RELATIVE_SPEED_KM_S
+
+
+def encounter_plane_projector(relative_velocity: np.ndarray) -> np.ndarray:
+    """Projector onto the plane normal to the relative velocity.
+
+    With no relative motion there is no such plane: the separation is constant and every
+    direction counts, so the projector is the identity.
+    """
+    relative_velocity = require_shape(relative_velocity, (3,), "relative velocity")
+    if relative_motion_is_degenerate(relative_velocity):
+        return np.eye(3)
+    unit = relative_velocity / np.linalg.norm(relative_velocity)
+    return np.eye(3) - np.outer(unit, unit)
+
+
+def linear_closest_approach(state_a: np.ndarray, state_b: np.ndarray) -> tuple[np.ndarray, float]:
+    """Miss vector (a - b, km) and time offset (s) of closest approach near the states' epoch.
+
+    Treats the relative motion as a straight line, which holds to within metres a
+    few seconds from closest approach. The separation at a fixed time is not the
+    miss distance: at 15 km/s one second of timing error adds 15 km.
+    """
+    relative = require_shape(state_a, (6,), "state_a") - require_shape(state_b, (6,), "state_b")
+    r, v = relative[:3], relative[3:]
+    speed_sq = float(v @ v)
+    offset_s = 0.0 if relative_motion_is_degenerate(v) else -float(r @ v) / speed_sq
+    miss = r + v * offset_s
+    if not (np.isfinite(speed_sq) and np.isfinite(offset_s) and np.isfinite(miss).all()):
+        raise ValueError("closest approach overflowed; states are out of range")
+    return miss, offset_s
+
+
 def refine_tca_precise(
     start: datetime,
     end: datetime,

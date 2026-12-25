@@ -15,6 +15,7 @@ import pytest
 from backend.main import SanjayaService, make_handler
 from backend.retasking import POLICIES, RetaskingWorkflowService
 from backend.retasking.uncertainty import cov_6x6_metrics
+from backend.retasking import service as service_module
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -112,15 +113,19 @@ def test_stage3c_mandatory_scenarios_and_no_double_inflation():
         assert res_fa["ekf_update"]["posterior_is_psd"] is True
 
 
-def test_stage3c_visibility_masked_budget_and_mid_run_policy_switching():
+def hide_both_objects(monkeypatch):
+    """Put every object below the station's mask, as the estimate sees it."""
+    real = service_module.compute_pointing_geometry
+    monkeypatch.setattr(service_module, "compute_pointing_geometry", lambda *a: {**real(*a), "visible": False})
+
+
+def test_stage3c_visibility_masked_budget_and_mid_run_policy_switching(monkeypatch):
     svc = RetaskingWorkflowService()
 
     # Zero station visibility across ALL 9 pass slots -> zero observations fabricated
     svc.reset_session(seed=72000, trial_idx=1, manoeuvre_object="object_b", delta_v_m_s=5.0, max_observations=6)
     total_slots = len(svc._context["pass_offsets"])
-    for slot_i in range(total_slots):
-        svc._truth_bundle["objects"]["object_a"]["pass_obs_by_slot"][slot_i] = None
-        svc._truth_bundle["objects"]["object_b"]["pass_obs_by_slot"][slot_i] = None
+    hide_both_objects(monkeypatch)
 
     for _ in range(total_slots):
         rec = svc.recommend_next_observation()
@@ -135,6 +140,8 @@ def test_stage3c_visibility_masked_budget_and_mid_run_policy_switching():
     assert final_st["progress"]["pass_complete"] is True
     assert final_st["progress"]["total_observations_executed"] == 0
     assert final_st["conjunction"]["delta"]["observations_executed"] == 0
+
+    monkeypatch.undo()
 
     # Policy switching mid-simulation preserves causal log and respects policies
     svc.reset_session(

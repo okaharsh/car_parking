@@ -144,9 +144,9 @@ export function buildSelectionExplanation(rec, scenario) {
       const miOth = Number(sOth.mi_score_nats || 0).toFixed(5);
       const dvSel = Number(sSel.delta_var_miss_km2 || 0).toFixed(4);
       const dvOth = Number(sOth.delta_var_miss_km2 || 0).toFixed(4);
-      return `Selected ${targetLabel} under DECISION_IMPACT: expected 3D risk-category entropy reduction ${miSel} nats (Δσ²_miss ${dvSel} km²) exceeds ${noradMap[other]} (${miOth} nats, Δσ²_miss ${dvOth} km²).`;
+      return `Selected ${targetLabel} under DECISION_IMPACT: expected entropy reduction of the separation band (at the fixed catalogue TCA, not at closest approach) ${miSel} nats (Δσ²_miss ${dvSel} km²) exceeds ${noradMap[other]} (${miOth} nats, Δσ²_miss ${dvOth} km²).`;
     }
-    return `Selected ${targetLabel} under DECISION_IMPACT by highest expected 3D classification mutual information.`;
+    return `Selected ${targetLabel} under DECISION_IMPACT by highest expected entropy reduction of the separation band at the fixed catalogue TCA, not at closest approach.`;
   }
 
   return rec.reason || `Selected ${targetLabel}.`;
@@ -249,7 +249,7 @@ export function describeStationVisibility(rec = {}, timeText = "") {
       aboveMask.push(geometry.norad_id);
       badges[key] = blocked ? { text: `VISIBLE · ${blocked[0]}`, tone: "warn" } : { text: "ELIGIBLE", tone: "ok" };
     } else {
-      badges[key] = { text: geometry.nominal_visible ? "NO LOS" : "BELOW MASK", tone: "warn" };
+      badges[key] = { text: "BELOW MASK", tone: "warn" };
     }
   }
 

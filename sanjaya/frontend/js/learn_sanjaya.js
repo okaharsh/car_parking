@@ -74,7 +74,7 @@ export const LEARN_MODULES = [
     why: "Coarse time steps alone can jump past high-speed crossings, so each candidate interval is refined.",
     how: "Uses bounded minimization of SGP4 separation. No covariance is available from OMM data, so no collision probability is calculated.",
     inputs: "SGP4-propagated catalogue states across the screening window.",
-    outputs: "Conjunction list (`data/conjunction_events.json`) for one stated window. The bundled file is a replay window starting 2026-12-07 17:00 UTC, chosen to cover the NORAD 30802 / 33741 encounter (~3.396 km SGP4, ~3.413 km Cowell+J2). A refresh screens from the current time, where that pair need not appear.",
+    outputs: "Conjunction list (`data/conjunction_events.json`) for one stated window. The bundled file is a replay window starting 2026-12-07 17:00 UTC, chosen to cover the NORAD 30802 / 33741 encounter (~3.396 km SGP4, ~3.410 km Cowell+J2). A refresh screens from the current time, where that pair need not appear.",
     connectsTo: "Supplies baseline conjunction encounters and TCA targets to Stage 2A Anomaly Detection.",
   },
   {
@@ -131,7 +131,7 @@ export const LEARN_MODULES = [
     technical:
       "backend/retasking/policy.py compares four policies on identical paired trials: CATALOGUE_ONLY (0 obs), ROUND_ROBIN (alternating eligible targets), UNCERTAINTY_ONLY (max Tr(P_pos)), and DECISION_IMPACT (maximizing 3D classification mutual information H_3D(C_pre) - E_z[H_3D(C_post | z)] over 15-node Gauss-Hermite innovation quadrature).",
     does: "Scores eligible targets using counterfactual Kalman updates propagated to TCA and recommends the highest-value observation.",
-    why: "Uncertainty that does not affect the distance band can dominate raw trace; the entropy score looks only at the band decision. Whether that helps depends on the geometry and the observation budget.",
+    why: "Uncertainty that does not affect the distance band can dominate raw trace; the entropy score looks only at the band of separation at the fixed catalogue TCA, not at closest approach, and chooses which object to observe, not when. Whether that helps depends on the geometry and the observation budget.",
     how: "Propagates hypothetical posterior covariance + mean shifts for each Gauss-Hermite quadrature node and evaluates 3D Rao-Blackwellized Sobol risk-band distributions.",
     inputs: "Current causal 6D states/covariances for both objects, eligible visible targets, station geometry, and time-to-TCA.",
     outputs: "Selected target, plain-English decision rationale, EIG scores (mi_score_nats), and policy benchmark metrics.",
@@ -146,7 +146,7 @@ export const LEARN_MODULES = [
     technical:
       "backend/retasking/service.py and backend/retasking/policy.py compute Rao-Blackwellized 2^10-point deterministic midpoint-shifted Sobol 3D Gaussian integrals over boundaries (<1 km, 1-5 km, 5-25 km, >25 km), avoiding up to 0.386 boundary probability error observed in legacy 1D folded-normal approximations.",
     does: "Compares Before vs After miss distance estimate, TCA miss-axis sigma, category probabilities, Shannon entropy, and risk band.",
-    why: "Shows how follow-up measurements change the estimate (for example, one seeded replay moves from 3.413 km Medium to 23.261 km Low).",
+    why: "Shows how follow-up measurements change the estimate (for example, one seeded replay moves from 3.410 km Medium to 22.487 km Low).",
     how: "Integrates the exact 1D conditional Gaussian slice along the dominant relative position covariance eigenvector across 1,024 Sobol samples in orthogonal 2D planes.",
     inputs: "Pre-observation and post-observation TCA relative miss vector and 3x3 relative position covariance.",
     outputs: "Before/After stacked 3D category probabilities, estimated risk band shift, and 4-policy benchmark summary.",

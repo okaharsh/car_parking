@@ -2,6 +2,7 @@ import { SanjayaGlobe } from "./globe.js";
 import { Dashboard } from "./dashboard.js";
 import { RetaskingController } from "./retasking.js";
 import { GuidedTourController } from "./guided_tour.js";
+import { ConjunctionLabController } from "./conjunction_lab.js";
 import { renderLearnView } from "./learn_sanjaya.js";
 import { computeGlobalFreshnessState } from "./orbit_math.js";
 
@@ -136,9 +137,17 @@ async function initialize() {
 
   const dashboard = new Dashboard(globe);
   const retasking = new RetaskingController(globe);
+  const decisionLab = new ConjunctionLabController({ readJson });
   const guidedTour = new GuidedTourController(dashboard);
   dashboard.bindEvents();
+  dashboard.onOpenDecisionLab = (ev) => {
+    if (ev) decisionLab.selectEvent(ev);
+  };
+  dashboard.onSelectableEventsChange = (selectableEvents) => {
+    decisionLab.setConjunctionEvents(selectableEvents);
+  };
   retasking.bindEvents();
+  decisionLab.bindEvents();
   guidedTour.bindEvents();
   renderLearnView(document.querySelector("#learn-workspace"));
   globe.onSelect = (noradId) => dashboard.selectObject(noradId);
@@ -146,6 +155,8 @@ async function initialize() {
     globe.setGroundStationVisible?.(view === "retasking");
     if (view === "retasking") {
       retasking.onViewActivated();
+    } else if (view === "decision-lab") {
+      decisionLab.onViewActivated();
     } else if (view === "learn") {
       return;
     } else if (dashboard.selectedNorad) {
@@ -213,6 +224,7 @@ async function initialize() {
     dashboard.setFreshness(data.freshness);
     dashboard.setBackendAvailable?.(backendApiAvailable);
     retasking.setBackendAvailable(backendApiAvailable);
+    decisionLab.setBackendAvailable(backendApiAvailable);
     globe.plotObjects(data.positions, data.catalogue);
 
     // Propagate immediately to current UTC so initial render reflects current time

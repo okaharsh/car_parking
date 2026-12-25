@@ -12,6 +12,7 @@ import pytest
 
 from backend.main import SanjayaService, make_handler
 from backend.retasking import POLICIES, RetaskingWorkflowService
+from backend.retasking import service as service_module
 
 
 def _http_json(url: str, method: str = "GET", payload: dict | None = None) -> tuple[int, dict]:
@@ -45,7 +46,7 @@ def test_stage3a_end_to_end_manoeuvre_retasking_and_causal_isolation():
 
     baseline = state0["scenario"]["baseline_reconciliation"]
     assert baseline["sgp4_screening_miss_km"] == pytest.approx(3.396009, abs=1e-4)
-    assert baseline["cowell_j2_nominal_miss_km"] == pytest.approx(3.412569, abs=1e-4)
+    assert baseline["cowell_j2_nominal_miss_km"] == pytest.approx(3.410024, abs=1e-4)
 
     det = state0["causal_anomaly_detector"]
     assert det["objects"]["object_b"]["anomaly_flagged"] is True
@@ -135,7 +136,13 @@ def test_stage3a_no_manoeuvre_control_and_policy_behaviors():
     assert rec_unc["selected_target"] == max(traces, key=traces.__getitem__)
 
 
-def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate():
+def hide_both_objects(monkeypatch):
+    """Put every object below the station's mask, as the estimate sees it."""
+    real = service_module.compute_pointing_geometry
+    monkeypatch.setattr(service_module, "compute_pointing_geometry", lambda *a: {**real(*a), "visible": False})
+
+
+def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate(monkeypatch):
     svc = RetaskingWorkflowService()
     svc.reset_session(seed=72000, manoeuvre_object="object_b", delta_v_m_s=5.0, max_observations=1)
 
@@ -152,8 +159,7 @@ def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate():
 
     # Mask all visibility on slot 0 -> must report visibility_available=False and advance cleanly
     svc.reset_session(seed=72000, manoeuvre_object="object_b", delta_v_m_s=5.0, max_observations=3)
-    svc._truth_bundle["objects"]["object_a"]["pass_obs_by_slot"][0] = None
-    svc._truth_bundle["objects"]["object_b"]["pass_obs_by_slot"][0] = None
+    hide_both_objects(monkeypatch)
     rec_masked = svc.recommend_next_observation()
     assert rec_masked["visibility_available"] is False
     assert rec_masked["can_observe"] is False
@@ -282,7 +288,7 @@ def test_retasking_reference_fixture_isolated_from_live_catalogue():
     rt_state = live_svc.get_retasking_service().get_state()
     br = rt_state["scenario"]["baseline_reconciliation"]
     assert br["sgp4_screening_miss_km"] == pytest.approx(3.396009, abs=1e-4)
-    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.412569, abs=1e-4)
+    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.410024, abs=1e-4)
     # Live conjunction screening uses live catalogue objects, not Dec-7 fixture elements
     ev_meta = live_svc.events_data["metadata"]
     assert ev_meta["objects_screened"] == len(live_svc.catalogue)

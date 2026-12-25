@@ -1,6 +1,6 @@
 # SANJAYA — Experimental Evidence Summary
 
-All results below were executed directly from SANJAYA code and persisted by [generate_evidence.py](file:///d:/SANJAYA/scripts/generate_evidence.py) in [evidence_summary.json](file:///d:/SANJAYA/docs/evidence/evidence_summary.json) and by [run_demo_walkthrough.py](file:///d:/SANJAYA/scripts/run_demo_walkthrough.py) in [demo_walkthrough_output.json](file:///d:/SANJAYA/docs/evidence/demo_walkthrough_output.json). All experiments are explicitly **SIMULATED**.
+All results below were executed directly from SANJAYA code and persisted by [generate_evidence.py](../scripts/generate_evidence.py) in [evidence_summary.json](../docs/evidence/evidence_summary.json) and by [run_demo_walkthrough.py](../scripts/run_demo_walkthrough.py) in [demo_walkthrough_output.json](../docs/evidence/demo_walkthrough_output.json). All experiments are explicitly **SIMULATED**.
 
 ---
 
@@ -49,6 +49,36 @@ Evaluated with rotated anisotropic covariance `diag(1.2², 2.5², 0.7²)` km² a
 
 ---
 
+## Correction to sections 4 and 5: miss distance
+
+The tables in sections 4 and 5 took the separation of the two objects at one fixed
+time as the miss distance. A second of timing error adds about 15 km at these
+speeds. **Do not quote their accuracy or miss-error figures.** They are kept as a
+record. The code now uses closest approach; the same seeds give the results below
+([closest_approach_rerun.json](evidence/closest_approach_rerun.json), made by
+`scripts/closest_approach_rerun.py`).
+
+| Case (SIMULATED) | Trials | No observation | `ROUND_ROBIN` | `UNCERTAINTY_ONLY` | `DECISION_IMPACT` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `+5 m/s`, budget 6 (`72000`) | 200 | `0` · `9.11` | `200` · `0.41` | `200` · `0.45` | `199` · `0.46` |
+| `+5 m/s`, budget 6 (`91000`) | 200 | `2` · `8.68` | `198` · `0.44` | `197` · `0.49` | `197` · `0.47` |
+| No change, budget 6 (`70000`) | 200 | `98` · `2.58` | `182` · `0.48` | `184` · `0.49` | `185` · `0.51` |
+| `+5 m/s`, budget 4 (`74000`) | 100 | `0` · `9.21` | `63` · `5.40` | `100` · `0.62` | `98` · `0.70` |
+
+Each cell is correct band classifications, then mean miss-distance error in km.
+
+- With no observation in the no-change control, 98/200 are classified correctly
+  (the 20-trial control: 10/20, not 5/20).
+- At budget 6 the three observing schedulers are close. Without a velocity change
+  `DECISION_IMPACT` has slightly **more** error than Round Robin (+0.035 km,
+  95% interval 0.007 to 0.068).
+- At budget 4 Round Robin is much worse (63/100). `DECISION_IMPACT` (98/100) is
+  still no better than Uncertainty-Only (100/100).
+- Sections 1-3 do not use this quantity. The EIG scorer still evaluates its
+  expected gain at the fixed time; its behaviour was not changed.
+
+---
+
 ## 4. Four-Policy Comparative Experiments (20 Paired Trials Each)
 
 ### Regime A: No-Manoeuvre Control (`delta_v = 0 m/s`, `max_observations = 6`)
@@ -81,7 +111,7 @@ Evaluated with rotated anisotropic covariance `diag(1.2², 2.5², 0.7²)` km² a
 
 ## 5. Larger Paired Comparison (SIMULATED)
 
-Produced by [policy_robustness.py](file:///d:/SANJAYA/scripts/policy_robustness.py), stored in [policy_robustness.json](file:///d:/SANJAYA/docs/evidence/policy_robustness.json). Each cell is correct classifications, then mean miss-distance estimate error in km.
+Produced by [policy_robustness.py](../scripts/policy_robustness.py), stored in [policy_robustness.json](../docs/evidence/policy_robustness.json). Each cell is correct classifications, then mean miss-distance estimate error in km.
 
 | Case | Trials | `ROUND_ROBIN` | `UNCERTAINTY_ONLY` | `DECISION_IMPACT` |
 | :--- | :--- | :--- | :--- | :--- |

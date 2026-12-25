@@ -32,6 +32,7 @@
         <button class="nav-item" data-view="catalogue" title="What objects are we tracking?">Object Catalogue</button>
         <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunction Watch</button>
         <button class="nav-item" data-view="retasking" title="What should we observe next?">Intelligent Retasking</button>
+        <button class="nav-item" data-view="decision-lab" title="Closed-loop conjunction encounter &amp; decision comparison lab">Conjunction Lab</button>
         <span class="nav-sep" aria-hidden="true"></span>
         <button class="nav-item nav-learn" data-view="learn"
           title="Beginner-friendly platform walkthrough and documentation">Learn SANJAYA</button>
@@ -364,6 +365,8 @@
           <div class="event-detail-actions">
             <button id="investigate-in-retasking" class="inline-demo-link" type="button">Investigate in Retasking
               →</button>
+            <button id="investigate-in-decision-lab" class="inline-demo-link" type="button">Open in Conjunction Lab
+              →</button>
           </div>
         </aside>
       </section>
@@ -477,7 +480,7 @@
             <p><b>Core idea:</b> &ldquo;We don&rsquo;t spend sensor time on certainty. We spend it on decisions.&rdquo;
               Rather than guessing blindly, SANJAYA selects the object whose simulated range measurement will most
               reduce 3D screening ambiguity (<abbr class="term-tip"
-                title="Expected Information Gain: expected reduction in 3D conjunction risk-band entropy from an observation.">EIG</abbr>).
+                title="Expected entropy reduction, from one observation, of the separation band scored at the fixed catalogue TCA, not at closest approach.">EIG</abbr>).
             </p>
             <p><b>Follow Steps 1–7 below:</b> (1) Pick scenario on the left → (2) Check causal <abbr class="term-tip"
                 title="Normalized Innovation Squared: statistical measure of whether actual measurements match predicted orbit.">NIS</abbr>
@@ -516,7 +519,7 @@
               <button class="rt-policy-btn" data-policy="UNCERTAINTY_ONLY" type="button"
                 title="Pick object with largest local position spread Tr(P)">UNCERTAINTY_ONLY</button>
               <button class="rt-policy-btn active" data-policy="DECISION_IMPACT" type="button"
-                title="Maximize expected 3D risk-category entropy reduction (EIG)">DECISION_IMPACT</button>
+                title="Maximize expected entropy reduction (EIG) of the separation band at the fixed catalogue TCA, not at closest approach">DECISION_IMPACT</button>
             </div>
           </div>
           <div class="rt-exec-col">
@@ -548,7 +551,7 @@
             <div class="rt-module-head">
               <div><span class="eyebrow"><b class="step-tag">STEP 4B</b> RECOMMEND NEXT OBJECT</span>
                 <h3><abbr class="term-tip"
-                    title="Expected Information Gain in Shannon nats across 3D risk categories.">EIG</abbr> Policy
+                    title="Expected entropy reduction, in nats, of the separation band scored at the fixed catalogue TCA, not at closest approach.">EIG</abbr> Policy
                   Target Rationale</h3>
               </div>
               <span id="rt-rec-target-badge" class="rt-chip cyan">—</span>
@@ -647,6 +650,54 @@
               </table>
             </div>
           </article>
+        </div>
+      </section>
+
+      <section id="decision-lab-workspace" class="decision-lab-workspace panel" hidden aria-label="Conjunction Decision Lab">
+        <div class="cdl-shell">
+          <header class="cdl-topbar">
+            <div>
+              <span class="eyebrow">RESEARCH WORKBENCH · CLOSED-LOOP TRIAGE</span>
+              <h2>Conjunction Decision Lab</h2>
+              <p class="cdl-subtitle">Evaluate encounter geometry, estimation uncertainty reduction, and screening decision impact across observation policies.</p>
+            </div>
+            <div class="cdl-controls">
+              <label class="cdl-pair-picker">
+                <span class="live-stat-label">Screened Conjunction Pair</span>
+                <select id="cdl-pair-select" class="conjunction-select" aria-label="Select conjunction pair"></select>
+              </label>
+              <label id="cdl-condition-wrap" class="cdl-pair-picker" hidden>
+                <span class="live-stat-label">Experiment Condition</span>
+                <select id="cdl-condition-select" class="conjunction-select" aria-label="Select experiment condition"></select>
+              </label>
+              <div class="rt-audience-toggle" role="group" aria-label="Lab audience detail level">
+                <button id="cdl-aud-beginner" class="rt-aud-btn active" type="button">Guided</button>
+                <button id="cdl-aud-researcher" class="rt-aud-btn" type="button">Researcher</button>
+              </div>
+              <button id="cdl-mode-sample-btn" class="rt-btn secondary" type="button" title="Toggle isolated sample layout data for UI inspection only">Preview Layout Sample</button>
+              <label id="cdl-truth-toggle-wrap" class="cdl-truth-toggle" hidden>
+                <input id="cdl-truth-toggle" type="checkbox">
+                <span>Show Truth [EVAL]</span>
+              </label>
+            </div>
+          </header>
+
+          <details class="context-guide">
+            <summary>What am I looking at? · Estimation Error vs Screening Decision Improvement</summary>
+            <div class="context-guide-body">
+              <p><b>What this lab compares:</b> Public orbital elements (<code>PUBLIC</code>) yield nominal SGP4 close-approach predictions (<code>PREDICTED</code>), without uncertainty covariance. This workbench visualizes how simulated observations (<code>SIMULATED</code>) and intelligent EIG retasking affect both orbit error and alert decisions near 1 km and 5 km thresholds.</p>
+              <p><b>Strict provenance isolation:</b> Experiment metrics appear only when closed-loop backend results are provided, or when you explicitly enable the isolated layout sample preview.</p>
+            </div>
+          </details>
+
+          <div id="cdl-svg-tooltip" class="rt-svg-tooltip" role="status" hidden></div>
+          <section id="cdl-overview-container" aria-label="Conjunction Overview"></section>
+          <div class="cdl-main-grid">
+            <section id="cdl-encounter-container" aria-label="Orbital Encounter Visualization"></section>
+            <section id="cdl-improvement-container" aria-label="Decision Improvement"></section>
+          </div>
+          <section id="cdl-strategy-container" aria-label="Strategy Comparison"></section>
+          <section id="cdl-researcher-container" aria-label="Researcher Details"></section>
         </div>
       </section>
 

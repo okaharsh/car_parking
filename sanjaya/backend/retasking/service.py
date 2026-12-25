@@ -35,6 +35,7 @@ from backend.retasking.lidar import (
     wrap_angle_rad,
 )
 from backend.retasking.policy import (
+    encounter_plane_covariance,
     DEFAULT_PRE_RETASK_ARC_SECONDS,
     DEFAULT_PRE_RETASK_CADENCE_SECONDS,
     DEFAULT_PRE_RETASK_WINDOW_THRESHOLD,
@@ -56,6 +57,7 @@ from backend.retasking.scenario import (
     DEFAULT_SCENARIO_NORADS,
     DEFAULT_SCREEN_START_UTC,
     RETASKING_REFERENCE_PATH,
+    linear_closest_approach,
     load_retasking_reference_pair,
     select_crossing_scenario,
 )
@@ -192,10 +194,10 @@ class RetaskingWorkflowService:
                 states[key], covs[key], dt_rem, self._propagator, self._process_noise
             )
 
-        rel_est = states_tca["object_a"][:3] - states_tca["object_b"][:3]
+        rel_est, _ = linear_closest_approach(states_tca["object_a"], states_tca["object_b"])
         d_est = float(np.linalg.norm(rel_est))
         u_est = rel_est / d_est if d_est > 1e-12 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
-        p_rel_tca = _symmetrize(covs_tca["object_a"][:3, :3] + covs_tca["object_b"][:3, :3])
+        p_rel_tca = encounter_plane_covariance(states_tca, covs_tca)
         sigma_miss_tca = math.sqrt(max(0.0, float(u_est.T @ p_rel_tca @ u_est)))
         p_cat = gaussian_3d_band_probabilities(rel_est, p_rel_tca, m_pow=10)
         cat_dict = {cat: float(p_cat[i]) for i, cat in enumerate(RISK_CATEGORIES)}
@@ -415,12 +417,10 @@ class RetaskingWorkflowService:
                 self._curr_offsets[key] = dt_slot
 
             geom = compute_pointing_geometry(self._states_curr[key][:3], station, ts_slot)
-            truth_obs_available = self._truth_bundle["objects"][key]["pass_obs_by_slot"][slot_idx] is not None
-            is_eligible = bool(geom["visible"] and truth_obs_available)
+            is_eligible = bool(geom["visible"])
             visibility[key] = {
                 "norad_id": int(self._context["objects"][key]["norad_id"]),
                 "nominal_visible": bool(geom["visible"]),
-                "station_line_of_sight_available": bool(truth_obs_available),
                 "eligible": is_eligible,
                 "elevation_deg": round(float(geom["elevation_deg"]), 4),
                 "azimuth_deg": round(float(geom["azimuth_deg"]), 4),
@@ -564,6 +564,16 @@ class RetaskingWorkflowService:
                 "candidate_scores": choice["candidate_scores"],
             }
 
+    def _record_tasking(self, selected: str) -> None:
+        """Charge the slot, budget and slew for a tasked target, with or without a return."""
+        slew_slots = int(self._session_config.get("slew_switch_cost_slots", 0))
+        if self._last_observed is not None and selected != self._last_observed and slew_slots > 0:
+            self._cooldown_slots = slew_slots
+        self._last_observed = selected
+        self._obs_counts[selected] += 1
+        self._total_obs_used += 1
+        self._slot_idx += 1
+
     def execute_next_observation(self) -> dict[str, Any]:
         """Execute one simulated LiDAR observation and Joseph-form EKF update if eligible."""
         with self._lock:
@@ -603,15 +613,16 @@ class RetaskingWorkflowService:
             pre_metrics = cov_6x6_metrics(p_pred)
 
             obs_payload = self._truth_bundle["objects"][selected]["pass_obs_by_slot"][slot_idx]
-            if obs_payload is None:
-                # Defensive guard: never fabricate missing observations
-                self._slot_idx += 1
+            if obs_payload is None or obs_payload.get("lost"):
+                # Tasked on the estimate, but no return: the budget is spent and nothing is learned.
+                self._record_tasking(selected)
                 return {
                     "simulation_label": SIMULATED_LABEL,
                     "executed": False,
                     "policy": self._active_policy,
                     "slot": slot_idx,
-                    "reason": "Selected target failed line-of-sight availability; no observation executed.",
+                    "budget_remaining": self._budget_remaining(),
+                    "reason": "Simulated sensor got no return from the tasked target; budget spent, estimate unchanged.",
                     "recommendation": rec,
                     "conjunction_before": conjunction_before,
                     "conjunction_after": conjunction_before,
@@ -640,13 +651,7 @@ class RetaskingWorkflowService:
             self._states_curr[selected] = x_post
             self._covs_curr[selected] = p_post
 
-            slew_slots = int(self._session_config.get("slew_switch_cost_slots", 0))
-            if self._last_observed is not None and selected != self._last_observed and slew_slots > 0:
-                self._cooldown_slots = slew_slots
-            self._last_observed = selected
-            self._obs_counts[selected] += 1
-            self._total_obs_used += 1
-            self._slot_idx += 1
+            self._record_tasking(selected)
 
             self._current_screening = self._compute_tca_screening(
                 self._states_curr, self._covs_curr, self._curr_offsets

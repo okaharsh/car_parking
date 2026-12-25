@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 from scipy.special import ndtr, ndtri
@@ -46,6 +46,9 @@ from backend.retasking.scenario import (
     DEFAULT_RETASKING_ARC_MINUTES,
     DEFAULT_SCENARIO_NORADS,
     DEFAULT_SCREEN_START_UTC,
+    encounter_plane_projector,
+    linear_closest_approach,
+    require_shape,
     propagate_cowell_j2,
     select_crossing_scenario,
 )
@@ -386,6 +389,7 @@ def _evaluate_candidate_counterfactual(
     timestamp_utc: datetime,
     lidar_config: SimulatedLidarConfig,
     n_quad_nodes: int = 15,
+    encounter_plane: bool = False,
 ) -> dict[str, Any]:
     """Score one visible candidate at t_curr using expected classification entropy reduction & delta-B."""
     x_cand_tca = state_cand_tca
@@ -448,6 +452,16 @@ def _evaluate_candidate_counterfactual(
     weight_sum = float(np.sum(weights))
     weights_norm = weights / weight_sum
 
+    if encounter_plane:
+        # Diagnostic variant: drop the along-relative-velocity component, which is
+        # timing and not miss distance. A tiny floor keeps the covariances full rank.
+        dv = state_cand_tca[3:] - state_other_tca[3:]
+        plane = encounter_plane_projector(dv)
+        dr_pre = plane @ dr_pre
+        gain_tca_pos = plane @ gain_tca_pos
+        p_rel_pre = _symmetrize(plane @ p_rel_pre @ plane + 1e-10 * np.eye(3))
+        p_rel_post = _symmetrize(plane @ p_rel_post @ plane + 1e-10 * np.eye(3))
+
     # Batch 3D relative separation means across all observation quadrature nodes:
     # dr_nodes shape = (M, 3)
     dr_nodes = dr_pre[None, :] + sign * (nu_nodes @ gain_tca_pos.T)
@@ -501,10 +515,16 @@ def score_retasking_candidates(
     process_noise: ProcessNoiseConfig = ProcessNoiseConfig("zero"),
     last_observed: str | None = None,
     n_quad_nodes: int = 15,
+    encounter_plane: bool = False,
 ) -> dict[str, Any]:
     """Select next observation target among eligible_targets under the specified policy."""
     if policy not in POLICIES and policy != "DECISION_IMPACT_DELTA_B":
         raise ValueError(f"Unknown policy {policy!r}")
+    # Checked for every rule: the simple ones never propagate, so nothing else would notice.
+    for key, state in states_curr.items():
+        require_shape(state, (6,), f"{key} state")
+    for key, cov in covs_curr.items():
+        require_shape(cov, (6, 6), f"{key} covariance")
     if policy == "CATALOGUE_ONLY" or not eligible_targets:
         return {"selected_target": None, "policy": policy, "candidate_scores": {}}
 
@@ -556,6 +576,7 @@ def score_retasking_candidates(
             timestamp_utc=t_curr_utc,
             lidar_config=lidar_config,
             n_quad_nodes=n_quad_nodes,
+            encounter_plane=encounter_plane,
         )
 
     if policy == "DECISION_IMPACT_DELTA_B":
@@ -781,7 +802,7 @@ def _prepare_retasking_context(
     # Exact baseline reconciliation at TCA
     xa_tca_nom = propagate_cowell_j2(objects["object_a"]["x0"], 1800.0)
     xb_tca_nom = propagate_cowell_j2(objects["object_b"]["x0"], 1800.0)
-    cowell_miss_km = float(np.linalg.norm(xa_tca_nom[:3] - xb_tca_nom[:3]))
+    cowell_miss_km = float(np.linalg.norm(linear_closest_approach(xa_tca_nom, xb_tca_nom)[0]))
 
     return {
         "scenario": scenario,
@@ -914,7 +935,9 @@ def build_paired_retasking_trial(
             "pass_obs_by_slot": pass_obs_by_slot,
         }
 
-    true_miss_vec = trial_objects["object_a"]["true_tca"][:3] - trial_objects["object_b"]["true_tca"][:3]
+    true_miss_vec, _ = linear_closest_approach(
+        trial_objects["object_a"]["true_tca"], trial_objects["object_b"]["true_tca"]
+    )
     true_miss_km = float(np.linalg.norm(true_miss_vec))
     return {
         "trial_idx": int(trial_idx),
@@ -923,6 +946,20 @@ def build_paired_retasking_trial(
         "true_risk_band": risk_band(true_miss_km),
         "objects": trial_objects,
     }
+
+
+def encounter_plane_covariance(states: dict[str, np.ndarray], covs: dict[str, np.ndarray]) -> np.ndarray:
+    """Relative position covariance with the along-track timing direction removed."""
+    cov_a, cov_b = (require_shape(covs[k], (6, 6), f"{k} covariance") for k in ("object_a", "object_b"))
+    state_a, state_b = (require_shape(states[k], (6,), f"{k} state") for k in ("object_a", "object_b"))
+    combined = cov_a[:3, :3] + cov_b[:3, :3]
+    relative = state_a - state_b
+    dv = relative[3:]
+    plane = encounter_plane_projector(dv)
+    projected = _symmetrize(plane @ combined @ plane + 1e-10 * np.eye(3))
+    if not np.isfinite(projected).all():
+        raise ValueError("encounter-plane covariance overflowed; inputs are out of range")
+    return projected
 
 
 def _evaluate_policy_on_trial(
@@ -934,6 +971,9 @@ def _evaluate_policy_on_trial(
     slew_switch_cost_slots: int = 0,
     enable_anomaly_covariance: bool = True,
     n_quad_nodes: int = 15,
+    chooser: Callable[[int, list[str]], str] | None = None,
+    encounter_plane: bool = False,
+    return_states: bool = False,
 ) -> dict[str, Any]:
     """Execute one retasking policy on an immutable paired trial bundle."""
     propagator = UncertaintyPropagator()
@@ -1015,14 +1055,13 @@ def _evaluate_policy_on_trial(
                 )
                 curr_offsets[key] = dt_slot
                 geom = compute_pointing_geometry(states_curr[key][:3], lidar_cfg.station, ts_slot)
-                obs_payload = trial["objects"][key]["pass_obs_by_slot"][slot_idx]
-                if geom["visible"] and obs_payload is not None:
+                if geom["visible"]:
                     eligible.append(key)
 
             if not eligible:
                 continue
 
-            choice = score_retasking_candidates(
+            choice = {"selected_target": chooser(slot_idx, eligible), "candidate_scores": {}} if chooser else score_retasking_candidates(
                 policy=policy,
                 states_curr=states_curr,
                 covs_curr=covs_curr,
@@ -1033,12 +1072,22 @@ def _evaluate_policy_on_trial(
                 process_noise=process_noise,
                 last_observed=last_observed,
                 n_quad_nodes=n_quad_nodes,
+                encounter_plane=encounter_plane,
             )
             selected = choice["selected_target"]
             if selected is None:
                 continue
 
+            # The sensor slews to whatever it is tasked with, whether or not anything comes back.
+            if last_observed is not None and selected != last_observed and int(slew_switch_cost_slots) > 0:
+                cooldown_slots = int(slew_switch_cost_slots)
             obs_payload = trial["objects"][selected]["pass_obs_by_slot"][slot_idx]
+            if obs_payload is None or obs_payload.get("lost"):
+                # Tasked, but no return: the budget is spent and nothing is learned.
+                last_observed = selected
+                obs_counts[selected] += 1
+                total_obs_used += 1
+                continue
             x_pred = states_curr[selected]
             p_pred = covs_curr[selected]
             h_pred, h_jac, _ = predict_lidar_measurement_and_jacobian(x_pred, ts_slot, lidar_cfg)
@@ -1057,8 +1106,6 @@ def _evaluate_policy_on_trial(
             states_curr[selected] = x_post
             covs_curr[selected] = p_post
             has_been_updated[selected] = True
-            if last_observed is not None and selected != last_observed and int(slew_switch_cost_slots) > 0:
-                cooldown_slots = int(slew_switch_cost_slots)
             last_observed = selected
             obs_counts[selected] += 1
             total_obs_used += 1
@@ -1084,15 +1131,20 @@ def _evaluate_policy_on_trial(
             key, states_curr[key], covs_curr[key], curr_offsets[key], 1800.0
         )
 
-    rel_est = states_tca["object_a"][:3] - states_tca["object_b"][:3]
+    rel_est, _ = linear_closest_approach(states_tca["object_a"], states_tca["object_b"])
     d_est = float(np.linalg.norm(rel_est))
     u_est = rel_est / d_est if d_est > 1e-12 else np.array([1.0, 0.0, 0.0], dtype=np.float64)
-    p_rel_tca = _symmetrize(covs_tca["object_a"][:3, :3] + covs_tca["object_b"][:3, :3])
+    p_rel_tca = encounter_plane_covariance(states_tca, covs_tca)
     sigma_miss_tca = math.sqrt(max(0.0, float(u_est.T @ p_rel_tca @ u_est)))
     p_cat_tca = gaussian_3d_band_probabilities(rel_est, p_rel_tca, m_pow=10)
     est_band = risk_band(d_est)
 
+    extra = {
+        "states_tca": [states_tca[k].tolist() for k in ("object_a", "object_b")],
+        "covs_tca": [covs_tca[k].tolist() for k in ("object_a", "object_b")],
+    } if return_states else {}
     return {
+        **extra,
         "policy": policy,
         "obs_counts": obs_counts,
         "total_observations": total_obs_used,

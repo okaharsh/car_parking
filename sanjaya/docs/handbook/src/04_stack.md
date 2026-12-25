@@ -50,7 +50,7 @@ The **host** is the computer's address and the **port** is a numbered door on it
 
 ## 4.4 Running it
 
-All commands are run in PowerShell from the project folder `D:\SANJAYA`.
+All commands are run in PowerShell from the project folder `sanjaya`.
 
 **First-time setup** (needs the internet once, to download the libraries):
 
@@ -72,7 +72,7 @@ A private folder (`.venv`) holding the Python libraries for one project, so proj
 The script first runs a **preflight check** (`scripts/check_demo_env.py`), which confirms that the five libraries import and that the catalogue, event file, page, Earth model and server file exist. Its output on 9 December was:
 
 ```
-SANJAYA preflight OK | Python 3.12.10 | root=D:\SANJAYA | modules=sgp4,numpy,scipy,requests,pytest
+SANJAYA preflight OK | Python 3.12.10 | root=sanjaya | modules=sgp4,numpy,scipy,requests,pytest
 Starting SANJAYA Mission Control on http://127.0.0.1:8765/frontend/
 ```
 

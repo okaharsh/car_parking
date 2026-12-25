@@ -41,7 +41,7 @@ def stage2c_context():
 def test_baseline_reconciliation_between_sgp4_and_cowell_j2(stage2c_context):
     br = stage2c_context["baseline_reconciliation"]
     assert br["sgp4_screening_miss_km"] == pytest.approx(3.396009, abs=1e-4)
-    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.412569, abs=1e-4)
+    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.410024, abs=1e-4)
     assert br["sgp4_vs_cowell_offset_km"] < 0.025
     assert br["sgp4_risk_band"] == "PROTOTYPE_MEDIUM_ALERT"
     assert br["cowell_j2_risk_band"] == "PROTOTYPE_MEDIUM_ALERT"
@@ -117,8 +117,8 @@ def test_boundary_entropy_vs_delta_b_and_3d_prob_vs_mc(stage2c_context, boundary
 def test_3d_band_probabilities_orientations_and_quadrature_consistency(stage2c_context):
     cov_major = np.diag([3.5 ** 2, 0.7 ** 2, 0.5 ** 2])
     cov_minor = np.diag([0.5 ** 2, 3.5 ** 2, 0.7 ** 2])
-    chk_maj = validate_3d_band_probabilities_vs_mc([3.412569, 0.0, 0.0], cov_major, n_mc_samples=50000, m_pow=10, seed=96001)
-    chk_min = validate_3d_band_probabilities_vs_mc([3.412569, 0.0, 0.0], cov_minor, n_mc_samples=50000, m_pow=10, seed=96002)
+    chk_maj = validate_3d_band_probabilities_vs_mc([3.410024, 0.0, 0.0], cov_major, n_mc_samples=50000, m_pow=10, seed=96001)
+    chk_min = validate_3d_band_probabilities_vs_mc([3.410024, 0.0, 0.0], cov_minor, n_mc_samples=50000, m_pow=10, seed=96002)
     assert chk_maj["max_abs_prob_error"] < 0.006
     assert chk_min["max_abs_prob_error"] < 0.006
     # Verify distinct anisotropy orientations shift HIGH_ALERT mass as expected physically
