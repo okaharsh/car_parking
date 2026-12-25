@@ -2240,6 +2240,20 @@ class LiveCatalogueStore:
         }
         return (row["owner_id"] == owner_id), lease_dict
 
+    def renew_lease(self, lease_name: str, owner_id: str, ttl_seconds: float, *, now: datetime) -> bool:
+        """Extend a lease this owner still holds. Never creates one or takes another owner's."""
+        now_dt = now.astimezone(timezone.utc)
+        exp_iso = utc_iso(now_dt + timedelta(seconds=max(1.0, float(ttl_seconds))))
+        with self._lock, self._connect() as conn:
+            cur = conn.execute(
+                """
+                UPDATE scheduler_leases SET expires_at = MAX(expires_at, ?), heartbeat_at = ?
+                WHERE lease_name = ? AND owner_id = ?
+                """,
+                (exp_iso, utc_iso(now_dt), lease_name, owner_id),
+            )
+            return int(cur.rowcount or 0) > 0
+
     def release_lease(self, lease_name: str, owner_id: str) -> bool:
         with self._lock, self._connect() as conn:
             cur = conn.execute(
@@ -2430,6 +2444,8 @@ class LiveIngestionService:
         self._lock = threading.RLock()
         self._active_jobs: dict[str, str] = {}  # job_key -> job_id
         self._job_lease_owners: dict[str, str] = {}
+        self._job_heartbeats: dict[str, threading.Event] = {}
+        self.lease_heartbeat_seconds: float | None = None  # default: a third of the TTL
         self._last_manual_trigger: dict[str, float] = {}
         self._group_http_cache: dict[str, dict[str, Any]] = {}
         self._scheduler_thread: threading.Thread | None = None
@@ -2716,8 +2732,39 @@ class LiveIngestionService:
             self._job_lease_owners[job_key] = lease_owner
             return job_id, None
 
+    def _start_lease_heartbeat(self, job_key: str) -> None:
+        """Keep the job lock, and the leader lease if held, alive while a fetch runs.
+
+        Call only where ``_release_job_lock`` is guaranteed to follow.
+        """
+        ttl = max(60.0, float(self.scheduler_config.lease_ttl_seconds))
+        interval = self.lease_heartbeat_seconds or max(1.0, float(self.scheduler_config.lease_ttl_seconds) / 3.0)
+        done = threading.Event()
+        with self._lock:
+            lease_owner = self._job_lease_owners[job_key]
+            self._job_heartbeats[job_key] = done
+
+        def _beat() -> None:
+            while not done.wait(timeout=interval):
+                try:
+                    now_dt = self.now_fn()
+                    self.store.renew_lease(f"job:{job_key}", lease_owner, ttl, now=now_dt)
+                    self.store.renew_lease(
+                        "live_scheduler_leader",
+                        self.worker_id,
+                        self.scheduler_config.lease_ttl_seconds,
+                        now=now_dt,
+                    )
+                except Exception as exc:
+                    logger.warning("Lease renewal failed: %s", redact_secrets(exc))
+
+        threading.Thread(target=_beat, name=f"sanjaya-lease-{job_key}", daemon=True).start()
+
     def _release_job_lock(self, job_key: str) -> None:
         with self._lock:
+            done = self._job_heartbeats.pop(job_key, None)
+            if done is not None:
+                done.set()
             self._active_jobs.pop(job_key, None)
             lease_owner = self._job_lease_owners.pop(job_key, None)
         if lease_owner:
@@ -2778,6 +2825,7 @@ class LiveIngestionService:
         had_errors = False
 
         try:
+            self._start_lease_heartbeat(job_key)
             for pid in selected_providers:
                 prov = self.providers.get(pid)
                 if prov is None:
@@ -2985,6 +3033,7 @@ class LiveIngestionService:
         any_ok = False
 
         try:
+            self._start_lease_heartbeat(job_key)
             for pid in selected_providers:
                 prov = self.providers.get(pid)
                 if prov is None or not prov.is_configured():
@@ -3386,11 +3435,10 @@ class LiveIngestionService:
             )
             if not acquired:
                 logger.info(
-                    "Secondary worker %s staying standby; scheduler lease held by %s",
+                    "Secondary worker %s starting scheduler loop in standby; lease held by %s",
                     self.worker_id,
                     lease_info.get("owner_id"),
                 )
-                return False
             self._stop_event.clear()
             self._started = True
 

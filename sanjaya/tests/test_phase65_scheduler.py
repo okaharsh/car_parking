@@ -712,3 +712,288 @@ def test_runtime_server_lifespan_scheduler_endpoints_and_clean_shutdown(tmp_path
 
     assert svc.live_ingestion.get_scheduler_status()["scheduler_running"] is False
     assert svc.live_ingestion.store.get_lease("live_scheduler_leader") is None
+
+
+def _make_failover_worker(
+    tmp_path: Path,
+    *,
+    worker_id: str,
+    provider: _ScriptedProvider,
+    clock_fn: Any,
+    lease_ttl_seconds: float = 180.0,
+    poll_interval_seconds: float = 0.2,
+    startup_delay_seconds: float = 0.02,
+) -> LiveIngestionService:
+    return LiveIngestionService(
+        db_path=tmp_path / "live_cat.db",
+        catalogue_path=tmp_path / "omm_catalogue.json",
+        metadata_path=tmp_path / "omm_metadata.json",
+        providers={"celestrak": provider},
+        groups=("stations",),
+        worker_id=worker_id,
+        scheduler_config=SchedulerConfig(
+            enabled=True,
+            refresh_interval_seconds=7200.0,
+            poll_interval_seconds=poll_interval_seconds,
+            startup_refresh_if_due=True,
+            startup_delay_seconds=startup_delay_seconds,
+            lease_ttl_seconds=lease_ttl_seconds,
+        ),
+        poll_interval_seconds=poll_interval_seconds,
+        now_fn=clock_fn,
+        sync_json=False,
+    )
+
+
+def test_standby_worker_starts_thread_idempotently_and_fails_over_on_release_or_expiry(tmp_path: Path) -> None:
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    clock = [BASE_NOW]
+    p1 = _ScriptedProvider()
+    p2 = _ScriptedProvider()
+    p2_called = threading.Event()
+
+    def _ok_handler(prov_tag: str):
+        def _inner(kind, target, now=None):
+            if prov_tag == "p2":
+                p2_called.set()
+            return ProviderFetchResult(
+                provider_id="celestrak",
+                status="not_modified",
+                http_status=304,
+                not_modified=True,
+                fetched_at=utc_iso(clock[0]),
+            )
+
+        return _inner
+
+    p1.handler = _ok_handler("p1")
+    p2.handler = _ok_handler("p2")
+
+    w1 = _make_failover_worker(
+        tmp_path,
+        worker_id="worker-leader",
+        provider=p1,
+        clock_fn=lambda: clock[0],
+        lease_ttl_seconds=60.0,
+        startup_delay_seconds=5.0,
+    )
+    w2 = _make_failover_worker(
+        tmp_path,
+        worker_id="worker-standby",
+        provider=p2,
+        clock_fn=lambda: clock[0],
+        lease_ttl_seconds=60.0,
+        poll_interval_seconds=0.2,
+        startup_delay_seconds=0.02,
+    )
+
+    try:
+        # 1. Free lease startup succeeds and prevents duplicate threads on same instance.
+        assert w1.start_scheduler() is True
+        first_thread = w1._scheduler_thread
+        assert first_thread is not None and first_thread.is_alive()
+        assert w1.start_scheduler() is False
+        assert w1._scheduler_thread is first_thread
+        st1 = w1.get_scheduler_status(now=clock[0])
+        assert st1["scheduler_running"] is True
+        assert st1["is_leader"] is True
+
+        # 2 & 3. Standby starts polling thread while lease is held, does not run ingestion, and shutdown preserves leader lease.
+        assert w2.start_scheduler() is True
+        standby_thread = w2._scheduler_thread
+        assert standby_thread is not None and standby_thread.is_alive()
+        assert w2.start_scheduler() is False
+        assert w2._scheduler_thread is standby_thread
+        st2 = w2.get_scheduler_status(now=clock[0])
+        assert st2["scheduler_running"] is True
+        assert st2["is_leader"] is False
+        assert st2["leader_lease"]["owner_id"] == "worker-leader"
+
+        assert not p2_called.wait(timeout=0.55)
+        assert len(p2.calls) == 0
+
+        # Standby shutdown releases only its own lease (leader remains intact).
+        w2.stop_scheduler()
+        assert w2.get_scheduler_status(now=clock[0])["scheduler_running"] is False
+        lease_after_w2_stop = w1.store.get_lease("live_scheduler_leader", now=clock[0])
+        assert lease_after_w2_stop is not None and lease_after_w2_stop["owner_id"] == "worker-leader"
+
+        # 4. Restart standby, then leader exits & releases lease -> standby promotes cleanly and runs refresh.
+        assert w2.start_scheduler() is True
+        w1.stop_scheduler()
+        assert w2.store.get_lease("live_scheduler_leader", now=clock[0]) is None
+        assert p2_called.wait(timeout=3.0), "Standby worker did not take over leadership after leader shutdown"
+
+        st2_promoted = w2.get_scheduler_status(now=clock[0])
+        assert st2_promoted["is_leader"] is True
+        assert len(p2.calls) == 1
+
+        # 5. Simulate dead/expired leader lease -> w1 reclaims leadership automatically once expired.
+        w2.stop_scheduler()
+        w1.store.try_acquire_lease(
+            "live_scheduler_leader",
+            "dead-worker",
+            ttl_seconds=15.0,
+            now=clock[0] - timedelta(seconds=30),
+        )
+        clock[0] = clock[0] + timedelta(seconds=7205)
+        p1_called = threading.Event()
+
+        def _p1_reclaim(kind, target, now=None):
+            p1_called.set()
+            return ProviderFetchResult(
+                provider_id="celestrak",
+                status="not_modified",
+                http_status=304,
+                not_modified=True,
+                fetched_at=utc_iso(clock[0]),
+            )
+
+        p1.handler = _p1_reclaim
+        w1 = _make_failover_worker(
+            tmp_path,
+            worker_id="worker-reclaimer",
+            provider=p1,
+            clock_fn=lambda: clock[0],
+            lease_ttl_seconds=60.0,
+            poll_interval_seconds=0.2,
+            startup_delay_seconds=0.02,
+        )
+        assert w1.start_scheduler() is True
+        assert p1_called.wait(timeout=3.0), "Worker did not reclaim expired scheduler lease"
+        assert w1.get_scheduler_status(now=clock[0])["is_leader"] is True
+        w1.stop_scheduler()
+        assert w1.store.get_lease("live_scheduler_leader", now=clock[0]) is None
+    finally:
+        w2.stop_scheduler()
+        w1.stop_scheduler()
+
+
+def test_two_concurrent_workers_never_execute_scheduled_refresh_simultaneously(tmp_path: Path) -> None:
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    clock = [BASE_NOW]
+    lock = threading.Lock()
+    active_count = 0
+    max_concurrent = 0
+    total_executions = 0
+    first_done = threading.Event()
+
+    def _shared_handler(worker_name: str):
+        def _inner(kind, target, now=None):
+            nonlocal active_count, max_concurrent, total_executions
+            with lock:
+                active_count += 1
+                max_concurrent = max(max_concurrent, active_count)
+                total_executions += 1
+            time.sleep(0.15)
+            with lock:
+                active_count -= 1
+            first_done.set()
+            return ProviderFetchResult(
+                provider_id="celestrak",
+                status="not_modified",
+                http_status=304,
+                not_modified=True,
+                fetched_at=utc_iso(clock[0]),
+            )
+
+        return _inner
+
+    p1 = _ScriptedProvider()
+    p2 = _ScriptedProvider()
+    p1.handler = _shared_handler("w1")
+    p2.handler = _shared_handler("w2")
+
+    w1 = _make_failover_worker(
+        tmp_path,
+        worker_id="worker-concurrent-1",
+        provider=p1,
+        clock_fn=lambda: clock[0],
+        poll_interval_seconds=0.2,
+        startup_delay_seconds=0.05,
+    )
+    w2 = _make_failover_worker(
+        tmp_path,
+        worker_id="worker-concurrent-2",
+        provider=p2,
+        clock_fn=lambda: clock[0],
+        poll_interval_seconds=0.2,
+        startup_delay_seconds=0.05,
+    )
+
+    try:
+        assert w1.start_scheduler() is True
+        assert w2.start_scheduler() is True
+        assert first_done.wait(timeout=3.0), "Neither worker executed the due scheduled refresh"
+        time.sleep(0.45)
+
+        assert max_concurrent == 1
+        assert total_executions == 1
+        assert len(p1.calls) + len(p2.calls) == 1
+    finally:
+        w2.stop_scheduler()
+        w1.stop_scheduler()
+
+
+def _wait_until(condition: Any, timeout: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.02)
+    return bool(condition())
+
+
+def test_fetch_longer_than_the_lease_ttl_is_not_duplicated(tmp_path: Path) -> None:
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    clock = [BASE_NOW]
+    entered, finish = threading.Event(), threading.Event()
+    p1, p2 = _ScriptedProvider(), _ScriptedProvider()
+
+    def _not_modified() -> ProviderFetchResult:
+        return ProviderFetchResult(
+            provider_id="celestrak", status="not_modified", http_status=304,
+            not_modified=True, fetched_at=utc_iso(clock[0]),
+        )
+
+    def _slow(kind, target, now=None):
+        entered.set()
+        finish.wait(timeout=10.0)
+        return _not_modified()
+
+    p1.handler = _slow
+    p2.handler = lambda kind, target, now=None: _not_modified()
+    w1 = _make_failover_worker(tmp_path, worker_id="worker-slow", provider=p1, clock_fn=lambda: clock[0])
+    w2 = _make_failover_worker(tmp_path, worker_id="worker-other", provider=p2, clock_fn=lambda: clock[0])
+    w1.lease_heartbeat_seconds = 0.05
+
+    def _expires(name: str) -> str:
+        return (w2.store.get_lease(name, now=clock[0]) or {}).get("expires_at", "")
+
+    fetch = threading.Thread(target=w1.run_scheduler_tick)
+    fetch.start()
+    try:
+        assert entered.wait(timeout=3.0)
+        # Still inside the original 180 s; a live worker must push both leases forward.
+        clock[0] = BASE_NOW + timedelta(seconds=150)
+        renewed = utc_iso(BASE_NOW + timedelta(seconds=330))
+        assert _wait_until(lambda: _expires("live_scheduler_leader") >= renewed)
+        assert _wait_until(lambda: _expires("job:catalogue") >= renewed)
+
+        clock[0] = BASE_NOW + timedelta(seconds=200)
+        assert w2.run_scheduler_tick()["status"] == "STANDBY_SECONDARY_WORKER"
+        assert w2.refresh_catalogue(trigger_source="manual")["status"] == "SKIPPED_LOCKED"
+        assert p2.calls == []
+
+        # A leader lease released by shutdown stays released; the job stays locked.
+        assert w1.store.release_lease("live_scheduler_leader", w1.worker_id)
+        clock[0] = BASE_NOW + timedelta(seconds=300)
+        assert _wait_until(lambda: _expires("job:catalogue") >= utc_iso(BASE_NOW + timedelta(seconds=480)))
+        assert w2.store.get_lease("live_scheduler_leader", now=clock[0]) is None
+    finally:
+        finish.set()
+        fetch.join(timeout=10.0)
+
+    # Once the job ends the heartbeat stops and the job lock is free.
+    assert w2.store.get_lease("job:catalogue", now=clock[0]) is None
+    assert _wait_until(lambda: not any(t.name.startswith("sanjaya-lease-") and t.is_alive() for t in threading.enumerate()))
