@@ -2,6 +2,8 @@ import { SanjayaGlobe } from "./globe.js";
 import { Dashboard } from "./dashboard.js";
 import { RetaskingController } from "./retasking.js";
 import { GuidedTourController } from "./guided_tour.js";
+import { LiveCatalogueMonitor } from "./live_catalogue.js";
+import { ConjunctionLabController } from "./conjunction_lab.js";
 import { renderLearnView } from "./learn_sanjaya.js";
 import { computeGlobalFreshnessState } from "./orbit_math.js";
 
@@ -28,6 +30,7 @@ export function createManualRefreshHandler({
   dashboard,
   globe,
   isBackendAvailable,
+  onSynced = null,
   cooldownMs = 15000,
   nowFn = () => Date.now(),
 }) {
@@ -59,20 +62,34 @@ export function createManualRefreshHandler({
 
     try {
       const refreshRes = await readJson("/api/refresh", { method: "POST" });
-      if (refreshRes.refreshed) {
+      const elementsUpdated = Boolean(refreshRes.elements_updated ?? refreshRes.refreshed);
+      const httpOk = Boolean(refreshRes.http_fetch_succeeded ?? elementsUpdated);
+
+      if (elementsUpdated) {
         const fullState = await readJson("/api/state");
         dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
         globe?.updateCatalogueData?.(fullState.positions, fullState.catalogue);
         dashboard.setFreshness(fullState.freshness);
+        await onSynced?.();
       } else if (refreshRes.freshness) {
         dashboard.setFreshness(refreshRes.freshness);
       }
 
-      const reason = refreshRes.reason || (refreshRes.refreshed ? "Refresh completed" : "Refresh skipped by server policy");
-      if (btn) btn.title = reason;
-      const statusText = document.querySelector("#system-status-text");
-      if (statusText && reason) statusText.title = reason;
-      return { ok: true, refreshed: Boolean(refreshRes.refreshed), reason };
+      const reason = refreshRes.reason || (elementsUpdated ? "Orbital elements updated" : "No canonical records updated (LKG preserved)");
+      const detailSummary = refreshRes.job_id
+        ? `${reason} (rec ${refreshRes.received_count ?? 0}, valid ${refreshRes.valid_count ?? 0}, upd ${refreshRes.updated_count ?? 0}, LKG ${refreshRes.preserved_count ?? 0})`
+        : reason;
+
+      if (btn) btn.title = detailSummary;
+      if (httpOk && !elementsUpdated) {
+        setSystemStatusFeedback("NO NEW ELEMENTS (LKG)", { tone: "warn", title: detailSummary });
+      } else if (!httpOk && !elementsUpdated) {
+        setSystemStatusFeedback(refreshRes.freshness?.freshness_state || "LKG PRESERVED", { tone: "warn", title: detailSummary });
+      } else {
+        const statusText = document.querySelector("#system-status-text");
+        if (statusText && detailSummary) statusText.title = detailSummary;
+      }
+      return { ok: true, refreshed: elementsUpdated, reason: detailSummary };
     } catch (err) {
       const reason = err?.message || "Manual refresh failed";
       if (btn) btn.title = reason;
@@ -136,16 +153,44 @@ async function initialize() {
 
   const dashboard = new Dashboard(globe);
   const retasking = new RetaskingController(globe);
+  const decisionLab = new ConjunctionLabController({ readJson });
+  const liveMonitor = new LiveCatalogueMonitor({
+    onCatalogueSynchronized: async () => {
+      try {
+        const fullState = await readJson("/api/state");
+        dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
+        globe?.updateCatalogueData?.(fullState.positions, fullState.catalogue);
+        dashboard.setFreshness(fullState.freshness);
+      } catch {
+        // Keep current dashboard view if transient fetch fails
+      }
+    },
+  });
   const guidedTour = new GuidedTourController(dashboard);
   dashboard.bindEvents();
+  dashboard.onOpenDecisionLab = (ev) => {
+    if (ev) decisionLab.selectEvent(ev);
+  };
+  dashboard.onSelectableEventsChange = (selectableEvents) => {
+    decisionLab.setConjunctionEvents(selectableEvents);
+  };
   retasking.bindEvents();
+  decisionLab.bindEvents();
+  liveMonitor.bindEvents();
   guidedTour.bindEvents();
   renderLearnView(document.querySelector("#learn-workspace"));
   globe.onSelect = (noradId) => dashboard.selectObject(noradId);
   dashboard.onViewChange = (view) => {
     globe.setGroundStationVisible?.(view === "retasking");
+    if (view !== "retasking") {
+      globe.setTrackingOverlay?.(null);
+    }
     if (view === "retasking") {
       retasking.onViewActivated();
+    } else if (view === "decision-lab") {
+      decisionLab.onViewActivated();
+    } else if (view === "live-data") {
+      liveMonitor.onViewActivated();
     } else if (view === "learn") {
       return;
     } else if (dashboard.selectedNorad) {
@@ -213,6 +258,8 @@ async function initialize() {
     dashboard.setFreshness(data.freshness);
     dashboard.setBackendAvailable?.(backendApiAvailable);
     retasking.setBackendAvailable(backendApiAvailable);
+    decisionLab.setBackendAvailable(backendApiAvailable);
+    liveMonitor.setBackendAvailable(backendApiAvailable);
     globe.plotObjects(data.positions, data.catalogue);
 
     // Propagate immediately to current UTC so initial render reflects current time

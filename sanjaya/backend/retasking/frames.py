@@ -57,6 +57,16 @@ ALMATY_STATION = GroundStation(
     min_elevation_deg=15.0,
 )
 
+TERMINATOR_OPTICAL_STATION = GroundStation(
+    name="Utqiagvik_Optical_Simulated",
+    latitude_deg=71.29,
+    longitude_deg=-156.79,
+    altitude_km=0.01,
+    min_elevation_deg=15.0,
+)
+
+AU_KM = 149597870.7
+
 
 def gmst_radians(timestamp_utc: datetime) -> float:
     """Compute Greenwich Mean Sidereal Time (rad) from UTC using sgp4.propagation.gstime."""
@@ -113,6 +123,91 @@ def station_ecef_km(station: GroundStation) -> np.ndarray:
 def station_teme_km(station: GroundStation, timestamp_utc: datetime) -> np.ndarray:
     """Return station TEME position vector (km) at UTC instant timestamp_utc."""
     return ecef_to_teme_matrix(timestamp_utc) @ station_ecef_km(station)
+
+
+def station_teme_velocity_km_s(r_gs_teme_km: np.ndarray) -> np.ndarray:
+    """Return instantaneous Earth-rotation TEME velocity omega_Earth x r_gs (km/s)."""
+    r_gs = np.asarray(r_gs_teme_km, dtype=np.float64)
+    return np.array(
+        [
+            -EARTH_OMEGA_RAD_S * float(r_gs[1]),
+            EARTH_OMEGA_RAD_S * float(r_gs[0]),
+            0.0,
+        ],
+        dtype=np.float64,
+    )
+
+
+def sun_position_teme_km(timestamp_utc: datetime) -> np.ndarray:
+    """Return low-precision analytical Solar position vector in TEME/MOD (km, ~0.01 deg)."""
+    ts = timestamp_utc.astimezone(timezone.utc)
+    jd, fr = jday(
+        ts.year,
+        ts.month,
+        ts.day,
+        ts.hour,
+        ts.minute,
+        ts.second + ts.microsecond / 1_000_000.0,
+    )
+    t_ut1 = (jd + fr - 2451545.0) / 36525.0
+    lambda_m_deg = (280.460 + 36000.771 * t_ut1) % 360.0
+    m_sun_rad = math.radians((357.5291092 + 35999.05034 * t_ut1) % 360.0)
+    lambda_ecl_rad = math.radians(
+        (lambda_m_deg + 1.914666471 * math.sin(m_sun_rad) + 0.019994643 * math.sin(2.0 * m_sun_rad)) % 360.0
+    )
+    eps_rad = math.radians(23.439291 - 0.0130042 * t_ut1)
+    r_sun_au = (
+        1.000140612
+        - 0.016708617 * math.cos(m_sun_rad)
+        - 0.000139589 * math.cos(2.0 * m_sun_rad)
+    )
+    r_km = r_sun_au * AU_KM
+    return np.array(
+        [
+            r_km * math.cos(lambda_ecl_rad),
+            r_km * math.cos(eps_rad) * math.sin(lambda_ecl_rad),
+            r_km * math.sin(eps_rad) * math.sin(lambda_ecl_rad),
+        ],
+        dtype=np.float64,
+    )
+
+
+def compute_solar_and_eclipse_geometry(
+    pos_teme_km: np.ndarray | list[float],
+    station: GroundStation,
+    timestamp_utc: datetime,
+    max_station_sun_elevation_deg: float = -6.0,
+) -> dict[str, Any]:
+    """Compute station solar depression angle and cylindrical Earth-shadow eclipse state."""
+    r_sat = np.asarray(pos_teme_km, dtype=np.float64)
+    if r_sat.shape != (3,):
+        raise ValueError("pos_teme_km must have shape (3,)")
+    ts = timestamp_utc.astimezone(timezone.utc)
+    r_sun = sun_position_teme_km(ts)
+    u_sun = r_sun / float(np.linalg.norm(r_sun))
+
+    # Station Sun elevation in local SEZ horizon frame
+    q_t2s = ecef_to_sez_matrix(station.latitude_deg, station.longitude_deg) @ teme_to_ecef_matrix(ts)
+    sun_sez = q_t2s @ u_sun
+    sun_el_deg = math.degrees(math.asin(max(-1.0, min(1.0, float(sun_sez[2])))))
+    station_dark = bool(sun_el_deg <= float(max_station_sun_elevation_deg))
+
+    # Cylindrical Earth-shadow model (WGS-84 equatorial radius shadow cylinder)
+    proj = float(r_sat @ u_sun)
+    if proj >= 0.0:
+        shadow_perp_km = float(np.linalg.norm(r_sat - proj * u_sun))
+        target_sunlit = True
+    else:
+        shadow_perp_km = float(np.linalg.norm(r_sat - proj * u_sun))
+        target_sunlit = bool(shadow_perp_km > WGS84_A_KM)
+
+    return {
+        "sun_elevation_deg": float(sun_el_deg),
+        "max_station_sun_elevation_deg": float(max_station_sun_elevation_deg),
+        "station_dark": station_dark,
+        "target_sunlit": target_sunlit,
+        "shadow_cylinder_dist_km": shadow_perp_km,
+    }
 
 
 def ecef_to_sez_matrix(latitude_deg: float, longitude_deg: float) -> np.ndarray:

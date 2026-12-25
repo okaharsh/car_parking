@@ -61,7 +61,7 @@ export const GUIDED_STEPS = [
     highlightSelector: ".rt-control-bar",
     title: "Step 3: Choose an Observation Policy",
     happening: "Compare CATALOGUE_ONLY, ROUND_ROBIN, UNCERTAINTY_ONLY, and DECISION_IMPACT.",
-    why: "CATALOGUE_ONLY takes no new measurements; UNCERTAINTY_ONLY picks the larger position uncertainty; DECISION_IMPACT picks the largest expected drop in screening-category entropy. At six observations it has not been shown to be more accurate than Round Robin.",
+    why: "CATALOGUE_ONLY takes no new measurements; UNCERTAINTY_ONLY picks the larger position uncertainty; DECISION_IMPACT picks the largest expected drop in entropy of the separation band, scored at the fixed catalogue TCA, not at closest approach. It chooses which object, not when. At six observations it has not been shown to be more accurate than Round Robin.",
     observe: "Keep DECISION_IMPACT selected (you can briefly click CATALOGUE_ONLY to verify how it locks observation execution).",
     nextAction: "Click Next Step to check Almaty ground-station line-of-sight and recommended target.",
   },
@@ -94,7 +94,7 @@ export const GUIDED_STEPS = [
     highlightSelector: "#rt-decision-panel",
     title: "Step 7: Screening Shift & Policy Comparison",
     happening: "SANJAYA recomputes 3D Rao-Blackwellized Sobol risk-band probabilities before vs after observations and benchmarks all 4 policies.",
-    why: "In this seeded run the estimate moves from ~3.41 km (Medium) to ~23.26 km (Low). The no-change control also moves, to ~13.5 km, because the simulated truth starts with a random orbit error; a shift alone is not evidence of a velocity change.",
+    why: "In this seeded run the estimate moves from ~3.41 km (Medium) to ~22.49 km (Low). The no-change control also moves, to ~13.3 km, because the simulated truth starts with a random orbit error; a shift alone is not evidence of a velocity change.",
     observe: "Inspect the Before vs After category bar and click Compare 8-Trial MC. Eight trials are too few to rank the three observing policies.",
     nextAction: "Tour complete! Feel free to explore Learn SANJAYA or replay scenarios anytime.",
   },
@@ -199,6 +199,15 @@ export class GuidedTourController {
     if (step.highlightSelector) {
       const target = document.querySelector(step.highlightSelector);
       if (target) {
+        const panel = target.closest?.("[data-rt-panel]");
+        const sec = panel?.dataset?.rtPanel;
+        if (sec) {
+          document.querySelector(`#rt-subnav [data-rt-section="${sec}"]`)?.click?.();
+        }
+        const detailsAncestor = target.closest?.("details");
+        if (detailsAncestor && "open" in detailsAncestor) {
+          detailsAncestor.open = true;
+        }
         target.classList.add("tour-highlight");
         if (typeof target.scrollIntoView === "function" && step.view === "retasking") {
           target.scrollIntoView({ behavior: "smooth", block: "nearest" });

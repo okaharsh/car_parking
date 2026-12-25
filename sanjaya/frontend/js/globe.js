@@ -420,6 +420,11 @@ export class SanjayaGlobe {
     this.stationBeamGroup.visible = false;
     this.scene.add(this.stationBeamGroup);
 
+    this.trackingOverlayGroup = new THREE.Group();
+    this.trackingOverlayGroup.name = "MultiTargetTrackingOverlay";
+    this.trackingOverlayGroup.visible = false;
+    this.scene.add(this.trackingOverlayGroup);
+
     this.atmosphere = createAtmosphereEffects(this.sunDirection);
     this.scene.add(this.atmosphere);
 
@@ -1278,6 +1283,78 @@ export class SanjayaGlobe {
     this._renderStationObservationBeam();
   }
 
+  setTrackingOverlay(overlay = null) {
+    if (!this.trackingOverlayGroup) return;
+    this._clearGroup(this.trackingOverlayGroup);
+    if (!overlay || !Array.isArray(overlay.tracks) || overlay.tracks.length === 0) {
+      this.trackingOverlayGroup.visible = false;
+      return;
+    }
+
+    const colorByState = {
+      CONFIRMED: 0x68d4df,
+      TENTATIVE: 0xd7b56e,
+      COASTING: 0x8fa6b5,
+      LOST: 0xd98686,
+      TERMINATED: 0x616b75,
+    };
+    const stationWorld = this._getStationWorldPosition();
+    const selectedId = overlay.selectedTrackId || null;
+
+    for (const tr of overlay.tracks) {
+      if (!Array.isArray(tr.state_teme) || tr.state_teme.length < 3) continue;
+      const tx = Number(tr.state_teme[0]);
+      const ty = Number(tr.state_teme[1]);
+      const tz = Number(tr.state_teme[2]);
+      if (!Number.isFinite(tx) || !Number.isFinite(ty) || !Number.isFinite(tz)) continue;
+      const posWorld = temeKmToSceneVector3({ x: tx, y: ty, z: tz });
+      const isSelected = tr.track_id === selectedId;
+      const hex = colorByState[tr.lifecycle_state] || 0x8fa6b5;
+      const geom = new THREE.SphereGeometry(isSelected ? 0.048 : 0.032, 12, 12);
+      const mat = new THREE.MeshBasicMaterial({
+        color: hex,
+        transparent: true,
+        opacity: tr.lifecycle_state === "TERMINATED" ? 0.45 : 0.92,
+      });
+      const marker = new THREE.Mesh(geom, mat);
+      marker.position.copy(posWorld);
+      marker.name = `TrackMarker_${tr.track_id}`;
+      this.trackingOverlayGroup.add(marker);
+
+      if (isSelected && stationWorld) {
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([stationWorld, posWorld.clone()]);
+        const lineMat = new THREE.LineDashedMaterial({
+          color: hex,
+          dashSize: 0.18,
+          gapSize: 0.10,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        });
+        const beam = new THREE.Line(lineGeo, lineMat);
+        beam.computeLineDistances();
+        beam.name = `TrackSelectedSightline_${tr.track_id}`;
+        this.trackingOverlayGroup.add(beam);
+      }
+
+      if (overlay.ambiguousTrackIds?.includes(tr.track_id)) {
+        const ringGeo = new THREE.RingGeometry(0.055, 0.072, 20);
+        const ringMat = new THREE.MeshBasicMaterial({
+          color: 0xd7b56e,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.85,
+        });
+        const halo = new THREE.Mesh(ringGeo, ringMat);
+        halo.position.copy(posWorld);
+        halo.lookAt(0, 0, 0);
+        halo.name = `TrackAmbiguityHalo_${tr.track_id}`;
+        this.trackingOverlayGroup.add(halo);
+      }
+    }
+    this.trackingOverlayGroup.visible = true;
+  }
+
   _getStationWorldPosition() {
     if (!this.stationGroup?.visible || !this.stationMeta?.positionLocal) return null;
     return this.stationMeta.positionLocal
@@ -1601,6 +1678,9 @@ export class SanjayaGlobe {
     }
     if (this.stationBeamGroup) {
       this._clearGroup(this.stationBeamGroup);
+    }
+    if (this.trackingOverlayGroup) {
+      this._clearGroup(this.trackingOverlayGroup);
     }
     this.renderer.dispose();
   }

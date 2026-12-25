@@ -3,8 +3,8 @@
 > **"We don't spend sensor time on certainty. We spend it on decisions."**
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
-[![Tests: Python](https://img.shields.io/badge/pytest-87%20passed-2ea44f)](tests/)
-[![Tests: Frontend](https://img.shields.io/badge/node%20--test-38%20passed-2ea44f)](tests/)
+[![Tests: Python](https://img.shields.io/badge/pytest-471%20passed%20%7C%201%20xfailed-2ea44f)](tests/)
+[![Tests: Frontend](https://img.shields.io/badge/node%20--test-98%20passed-2ea44f)](tests/)
 [![3D Engine](https://img.shields.io/badge/Three.js-r170%20(Vendored)-000000)](frontend/vendor/three/)
 [![Propagator](https://img.shields.io/badge/SGP4%20%2B%20Cowell%2BJ2-DOP853-0b7285)](backend/orbital/propagator.py)
 [![Offline Capable](https://img.shields.io/badge/Frontend-Offline%20Ready-1c7ed6)](frontend/)
@@ -56,7 +56,7 @@ SANJAYA couples a **full-catalogue orbital monitoring & screening workspace** wi
 - **Two-Way Light-Time Simulated LiDAR & Joseph EKF (Stage 2B):** Computes uplink/downlink light-time geometry from Almaty Tien Shan (`43.222° N, 76.851° E`, `15°` elevation mask) with finite-difference-verified 6D TEME Jacobians and PSD-checked Joseph-form covariance updates.
 - **3D Decision-Impact Policy (`DECISION_IMPACT`):** Uses deterministic Gauss-Hermite observation quadrature and 3D Rao-Blackwellized Sobol integration (`1,024` orthogonal points) to score candidates by Expected Information Gain across conjunction screening bands:
   $$\text{Score}_i = H_{\text{3D}}(C_{\text{pre}}) - \mathbb{E}_{z}\!\left[H_{\text{3D}}(C_{\text{post}} \mid z_i)\right]$$
-- **Interactive Mission Control & Guided Mode:** Includes step-by-step simulated execution (`Execute Next Observation`), 1-trial and 8-trial Monte Carlo four-policy benchmarks, contextual *What am I looking at?* explainers, an interactive 9-step Guided Demo, and an 11-module **Learn SANJAYA** curriculum.
+- **Interactive Mission Control & Conjunction Decision Lab:** Includes a **5-view Beginner/Researcher Intelligent Retasking workspace** (`Overview`, `Targets`, `Sensors`, `Schedule`, `Impact & Analysis`) exposing step-by-step simulated execution (`Execute Next Observation`), 1-trial and 8-trial Monte Carlo benchmarks, progressive research modules (Multi-Sensor EKF Fusion, Multi-Object Association, Scaled UKF, GLR/CUSUM Anomaly Diagnostics, Physics-Informed ML Orbit Correction with OOD gating, and Phase 5 Constrained Scheduling), a **Live Data** infrastructure monitor backed by SQLite SSOT and an automated CelesTrak scheduler, the **Conjunction Decision Lab** workspace (synchronized 100-event Conjunction Watch selector and schematic encounter visualization), an interactive 9-step Guided Demo, and an 11-module **Learn SANJAYA** curriculum.
 
 ---
 
@@ -132,9 +132,9 @@ sequenceDiagram
 | **Backend Runtime** | Python 3.12+ (`http.server.ThreadingHTTPServer`) | Built-in multithreaded REST API and static frontend host with thread-safe `RetaskingWorkflowService` locking (no heavy web framework required). |
 | **Astrodynamics** | `sgp4`, `scipy` (`DOP853`, `minimize_scalar`, `cKDTree`, `Sobol`), `numpy` | SGP4 OMM propagation, spatial pair culling, Cowell two-body + $J_2$ numerical integration, STM finite-difference checks, EKF linear algebra, and RB-Sobol / Gauss-Hermite quadrature. |
 | **Data Feeds** | `requests`, CSV OMM parser | CelesTrak GP feeds (`2 h` minimum refresh policy), optional Space-Track & N2YO REST integrations via backend environment variables. |
-| **Frontend UI** | Vanilla ES Modules, HTML5, CSS3 | Modular Mission Control panels ([dashboard.js](frontend/js/dashboard.js), [retasking.js](frontend/js/retasking.js), [guided_tour.js](frontend/js/guided_tour.js), [learn_sanjaya.js](frontend/js/learn_sanjaya.js)). |
+| **Frontend UI** | Vanilla ES Modules, HTML5, CSS3 | Modular Mission Control panels ([dashboard.js](frontend/js/dashboard.js), [retasking.js](frontend/js/retasking.js), [retasking_state.js](frontend/js/retasking_state.js), [retasking_charts.js](frontend/js/retasking_charts.js), [retasking_components.js](frontend/js/retasking_components.js), [live_catalogue.js](frontend/js/live_catalogue.js), [conjunction_lab.js](frontend/js/conjunction_lab.js), [guided_tour.js](frontend/js/guided_tour.js), [learn_sanjaya.js](frontend/js/learn_sanjaya.js)). |
 | **3D Visualization** | Vendored Three.js `r170`, `satellite.js v6.0.2`, self-hosted WOFF2 fonts | Offline-ready WebGL Earth globe (`earth.glb`), ground track / orbit arcs, client-side SGP4 trajectory curves, and highlighted conjunction markers. |
-| **Testing** | `pytest`, Node.js built-in test runner (`node --test`) | `87` Python scientific/API integration tests and `38` JavaScript unit/UI contract tests. |
+| **Testing** | `pytest`, Node.js built-in test runner (`node --test`) | `471` passing (`1` xfailed) Python backend/scientific tests and `98` JavaScript unit/contract tests (`node --test`). |
 
 ---
 
@@ -178,16 +178,18 @@ Implemented in [backend/retasking/policy.py](backend/retasking/policy.py):
 
 ## Experimental Evidence Summary
 
-All results below are directly recorded in [docs/EXPERIMENTAL_EVIDENCE.md](docs/EXPERIMENTAL_EVIDENCE.md) and [docs/evidence/policy_robustness.json](docs/evidence/policy_robustness.json) from explicitly **SIMULATED** experiments on the `30802 / 33741` encounter:
+All results are explicitly **SIMULATED**, on the `30802 / 33741` encounter. Figures published here earlier measured separation at a fixed time, not miss distance, and were wrong; see the correction in [docs/EXPERIMENTAL_EVIDENCE.md](docs/EXPERIMENTAL_EVIDENCE.md).
 
-| Case (`seed`) | Trials | Budget | `CATALOGUE_ONLY` (20-trial baseline) | `ROUND_ROBIN` Acc / Err (km) | `UNCERTAINTY_ONLY` Acc / Err (km) | `DECISION_IMPACT` Acc / Err (km) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `+5 m/s` In-Track Obj B (`72000`) | 200 | 6 | `0/20` (11.584 km) | `200/200` · `0.358 km` | `200/200` · `0.403 km` | `200/200` · `0.366 km` |
-| `+5 m/s` In-Track Obj B (`91000`) | 200 | 6 | — | `200/200` · `0.382 km` | `200/200` · `0.415 km` | `200/200` · `0.375 km` |
-| No Velocity Change Control (`70000`) | 200 | 6 | `5/20` (6.477 km) | `193/200` · `0.321 km` | `193/200` · `0.327 km` | `191/200` · `0.322 km` |
-| `+5 m/s` Exploratory Constrained (`74000`) | 100 | 4 | — | `90/100` · `4.139 km` | `100/100` · `0.523 km` | `100/100` · `0.534 km` |
+| Case (SIMULATED) | Trials | No observation | `ROUND_ROBIN` | `UNCERTAINTY_ONLY` | `DECISION_IMPACT` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `+5 m/s`, budget 6 (`72000`) | 200 | `0` · `9.11` | `200` · `0.41` | `200` · `0.45` | `199` · `0.46` |
+| `+5 m/s`, budget 6 (`91000`) | 200 | `2` · `8.68` | `198` · `0.44` | `197` · `0.49` | `197` · `0.47` |
+| No change, budget 6 (`70000`) | 200 | `98` · `2.58` | `182` · `0.48` | `184` · `0.49` | `185` · `0.51` |
+| `+5 m/s`, budget 4 (`74000`) | 100 | `0` · `9.21` | `63` · `5.40` | `100` · `0.62` | `98` · `0.70` |
 
-**Key scientific takeaway:** Every observing policy dramatically outperforms `CATALOGUE_ONLY`. At `budget = 6`, `DECISION_IMPACT` shows no measurable accuracy/error difference from `ROUND_ROBIN` (95% paired bootstrap difference includes zero) and shows ~`0.04 km` lower error than `UNCERTAINTY_ONLY` in the `+5 m/s` runs. In the single-seed `budget = 4` constrained probe, both `DECISION_IMPACT` and `UNCERTAINTY_ONLY` achieve `100/100` classification vs. `90/100` for `ROUND_ROBIN`.
+Each cell is correct band classifications, then mean miss-distance error in km.
+
+**Key scientific takeaway:** observing clearly beats no observation. `DECISION_IMPACT` is not shown to be better than simple scheduling: at budget 6 it is level with Round Robin or slightly worse, and at budget 4 it beats Round Robin but not Uncertainty-Only.
 
 ---
 
@@ -304,16 +306,21 @@ Run both verification suites from inside `sanjaya/`:
 # Complete Python backend & scientific suite
 .venv\Scripts\python.exe -m pytest -q
 
+# Focused Backend API, Integration & Closed-Loop Regression Suite
+.venv\Scripts\python.exe -m pytest tests\test_api_conjunctions.py tests\test_api_activity_log.py tests\test_stage3a_backend_integration.py tests\test_stage3c_system_validation.py tests\test_closed_loop.py tests\test_live_integration.py -q
+
 # Complete Frontend JavaScript ES-module & contract suite (PowerShell)
 node --test (Get-ChildItem tests\*.mjs).FullName
 # Or Linux/macOS:
 node --test tests/*.mjs
 ```
 
-| Suite | Command | Verified Result |
+| Verification Check | Command / Target | Verified Result |
 | :--- | :--- | :--- |
-| **Backend & Scientific Suite** | `.venv\Scripts\python.exe -m pytest -q` | **`87 passed`** (`0` failed, `37.96 s`) |
-| **Frontend & Documentation Suite** | `node --test (Get-ChildItem tests\*.mjs).FullName` | **`38 passed`** (`0` failed, `1.80 s`) |
+| **Full Python Test Suite** | `.venv\Scripts\python.exe -m pytest -q` | **`471 passed, 1 xfailed`** (`0` failed) |
+| **Scheduler & Live Ingestion Suite** | `.venv\Scripts\python.exe -m pytest tests\test_phase65_scheduler.py tests\test_live_satellite_data_phase6.py -q` | **`22 passed`** (`0` failed) |
+| **Isolation, API & Integration Subset** | `.venv\Scripts\python.exe -m pytest tests\test_stage3a_backend_integration.py tests\test_live_integration.py tests\test_full_catalogue_screening.py -q` | **`27 passed`** (`0` failed) |
+| **Frontend Node Test Suite** | `node --test (Get-ChildItem tests\*.mjs).FullName` | **`98 passed`** (`0` failed, `0` skipped) |
 
 ---
 
@@ -326,7 +333,7 @@ sanjaya/
 │   ├── ingestion/                  # CelesTrak CSV OMM fetcher, Space-Track & N2YO clients
 │   ├── orbital/                    # SGP4 TEME propagator & epoch utilities
 │   ├── screening/                  # Vectorized SGP4 + cKDTree conjunction screener
-│   └── retasking/                  # Scenario, uncertainty STM, NIS anomaly, Almaty LiDAR, Joseph EKF, 3D RB-Sobol policy & service
+│   └── retasking/                  # Scenario, uncertainty STM, NIS anomaly, Almaty LiDAR, Joseph EKF, 3D RB-Sobol policy, closed-loop & service
 ├── data/
 │   ├── omm_catalogue.json          # Cached public CelesTrak OMM catalogue (3,114 objects)
 │   ├── omm_metadata.json           # Group retrieval status & CelesTrak timestamps
@@ -335,18 +342,23 @@ sanjaya/
 ├── docs/
 │   ├── API_REFERENCE.md
 │   ├── ARCHITECTURE.md
+│   ├── CLOSED_LOOP_BENCHMARK_VALIDATION.md
+│   ├── CLOSED_LOOP_EXPERIMENT_DESIGN.md
+│   ├── CONJUNCTION_DECISION_BENCHMARK.md
+│   ├── CONJUNCTION_LAB_API_INTEGRATION.md
 │   ├── DEMO_GUIDE.md
 │   ├── EXPERIMENTAL_EVIDENCE.md
 │   ├── PRESENTATION_OUTLINE.md
+│   ├── RETASKING_EFFECTIVENESS_REPORT.md
 │   ├── SCIENTIFIC_METHODOLOGY_AND_LIMITATIONS.md
-│   ├── audit/                      # Archived project understanding audit report
-│   ├── evidence/                   # Saved JSON metrics from walkthrough & policy sweeps
+│   ├── STRATEGY_COMPARISON_REPORT.md
+│   ├── evidence/                   # Closed-loop summary, validation runs & policy sweep evidence
 │   ├── handbook/                   # Project study handbook (PDF + Markdown sources)
 │   └── presentation/               # Competition slide deck assets
 ├── frontend/
 │   ├── index.html                  # Multi-view Mission Control SPA shell
 │   ├── css/style.css               # Responsive aerospace theme styling
-│   ├── js/                         # Dashboard, Retasking UI, Three.js globe, Guided Tour, Learn SANJAYA
+│   ├── js/                         # Dashboard, Retasking UI, Conjunction Lab, Three.js globe, Guided Tour, Learn SANJAYA
 │   ├── assets/earth/earth.glb      # CC BY 4.0 textured 3D Earth mesh
 │   └── vendor/                     # Offline-vendored Three.js r170, satellite.js v6.0.2, Inter & IBM Plex Mono
 ├── scripts/
@@ -354,10 +366,15 @@ sanjaya/
 │   ├── launch_demo.ps1             # Windows PowerShell competition demo launcher
 │   ├── launch_demo.sh              # Linux/macOS Bash launcher
 │   ├── check_demo_env.py           # Dependency & asset preflight verifier
+│   ├── closed_loop_experiment.py   # Multi-seed closed-loop Monte Carlo runner
+│   ├── closed_loop_report.py       # Closed-loop tables and figure generator
+│   ├── closest_approach_rerun.py   # Closest-approach policy rerun verifier
 │   ├── generate_evidence.py        # Quantitative evidence table generator
+│   ├── paired_evidence.py          # Paired benchmark validation analysis helper
 │   ├── policy_robustness.py        # Multi-seed Monte Carlo policy sweep runner
-│   └── run_demo_walkthrough.py     # Offline deterministic CLI 10-step walkthrough
-├── tests/                          # 87 pytest tests + 38 Node --test suites
+│   ├── run_demo_walkthrough.py     # Offline deterministic CLI 10-step walkthrough
+│   └── validation_runs.py          # Reference-pair strategy validation suite
+├── tests/                          # 471 passing (1 xfailed) pytest tests, 98 Node --test checks & isolated Dec-9 fixture snapshot
 ├── .env.example                    # Safe environment variable placeholders
 ├── .gitignore
 ├── CREDITS.md
@@ -369,13 +386,15 @@ sanjaya/
 
 ## Current Status, Limitations & Assumptions
 
-- **Implementation Status:** Core catalogue ingestion, full-catalogue conjunction screening, Stage 2A causal anomaly detection, Stage 2B Almaty LiDAR & Joseph EKF, Stage 2C 3D RB-Sobol policy scoring, Stage 3A REST workflow, Stage 3B Web Mission Control, offline asset vendoring, Conjunction Watch object disambiguation, and benchmark feedback UX are complete and passing all `87` Python + `38` Node tests.
+- **Implementation Status:** Core catalogue ingestion + SQLite SSOT (`LiveIngestionService`) with DB-leased automated background scheduler failover, full-catalogue conjunction screening, Stage 2A causal anomaly detection + GLR/CUSUM diagnostics, Stage 2B Almaty LiDAR & Joseph EKF (plus Multi-Sensor EKF, Multi-Object Association & Scaled UKF modules), Stage 2C 3D RB-Sobol policy scoring, Physics-Informed ML Orbit Correction with OOD gating, Phase 5 Constrained Scheduler, closed-loop benchmark engine, Stage 3A/Phase 1–6.5 REST API, 5-view Beginner/Researcher Intelligent Retasking UI, Live Data Monitor, Conjunction Decision Lab UI (synced 100-event selector + schematic charts), offline asset vendoring, and Conjunction Watch object disambiguation are complete and verified (`471 passed, 1 xfailed` Python, `98 passed` Node).
+- **Important Runtime Note:** When the live server runs a scheduled or manual catalogue update, SQLite `data/sanjaya_live_catalogue.db` becomes the canonical runtime store and `sync_json=True` refreshes `data/omm_catalogue.json` / `data/omm_metadata.json` locally; tests isolate themselves from live catalogue drift using [tests/fixtures/live_snapshot_20261209/](tests/fixtures/live_snapshot_20261209/README.md).
 - **Key Limitations:**
   1. **Synthetic Tracking & Covariance:** Public OMM elements lack uncertainty tensors; prior covariances, `150 m` anomaly position fixes, injected velocity impulses, and `10 m` two-way LiDAR measurements are simulated.
-  2. **No Collision Probability ($P_c$):** Screening categories evaluate 3D miss-distance intervals for triage, not hard-body conjunction probability integrals.
-  3. **Simplified Dynamics & EOP:** `Cowell + J2` omits atmospheric drag, solar radiation pressure, third-body perturbations, and higher harmonics over the 30-minute window; `TEME -> PEF` uses UTC GMST without UT1-UTC/polar-motion EOP or tropospheric delay.
-  4. **Narrow Policy Evaluation:** Experimental tables cover one encounter (`30802 / 33741`) and one station (`Almaty`); `DECISION_IMPACT` is not claimed to universally outperform `ROUND_ROBIN`.
-  5. **Catalogue Staleness & Large Propagation Cache:** `data/orbital_positions.json` (`~150 MB`) is omitted from Git and computed live in memory on startup (or generated locally via `python -m backend.orbital.propagator`).
+  2. **Closed-Loop HTTP Endpoint Deferred:** `backend/retasking/closed_loop.py` and `docs/evidence/closed_loop/summary.json` are implemented and verified, while `backend/main.py` does not yet expose an HTTP route serving closed-loop payloads directly to the frontend (so Conjunction Lab cleanly displays its unavailable state in live mode).
+  3. **No Collision Probability ($P_c$):** Screening categories evaluate 3D miss-distance intervals for triage, not hard-body conjunction probability integrals.
+  4. **Simplified Dynamics & EOP:** `Cowell + J2` omits atmospheric drag, solar radiation pressure, third-body perturbations, and higher harmonics over the 30-minute window; `TEME -> PEF` uses UTC GMST without UT1-UTC/polar-motion EOP or tropospheric delay.
+  5. **Narrow Policy Evaluation:** Experimental tables cover one encounter (`30802 / 33741`) and one station (`Almaty`); `DECISION_IMPACT` is not claimed to universally outperform `ROUND_ROBIN`.
+  6. **Catalogue Staleness & Large Propagation Cache:** `data/orbital_positions.json` (`~150 MB`) is omitted from Git and computed live in memory on startup (or generated locally via `python -m backend.orbital.propagator`).
 
 ---
 

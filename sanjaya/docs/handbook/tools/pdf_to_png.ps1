@@ -1,6 +1,6 @@
 # Renders PDF pages to PNG with the PDF renderer built into Windows, then tiles them into contact sheets.
 param(
-  [string]$Pdf = "D:\SANJAYA\docs\handbook\SANJAYA_Project_Handbook.pdf",
+  [string]$Pdf = (Join-Path (Split-Path -Parent $PSScriptRoot) "SANJAYA_Project_Handbook.pdf"),
   [Parameter(Mandatory = $true)][string]$OutDir,
   [int]$From = 1,
   [int]$To = 999,

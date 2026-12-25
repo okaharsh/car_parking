@@ -72,7 +72,7 @@ test("index.html preserves simplified navigation, catalogue home, context guides
   assert.match(html, /class="context-guide[ "]/);
   assert.match(html, /class="term-tip"/);
   assert.match(html, /STEP 1/);
-  assert.match(html, /STEP 7/);
+  assert.match(html, /data-rt-section="impact"/);
 });
 
 test("classifyCatalogueRecord classifies all six operational satellite groups as satellite while preserving debris", () => {

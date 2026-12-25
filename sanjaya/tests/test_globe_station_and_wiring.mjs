@@ -165,4 +165,9 @@ test("globe.js exposes setGroundStationVisible, initializes GroundStation group,
   assert.match(globeSrc, /\+\s*35/);
   assert.match(globeSrc, /setFromUnitVectors\(/);
   assert.match(globeSrc, /_clearGroup\(this\.stationGroup\)/);
+  assert.match(
+    globeSrc,
+    /setTrackingOverlay[\s\S]*temeKmToSceneVector3\(\{\s*x:\s*tx,\s*y:\s*ty,\s*z:\s*tz\s*\}\)/,
+    "Expected setTrackingOverlay to pass finite {x, y, z} into temeKmToSceneVector3 so posWorld is a finite Vector3",
+  );
 });

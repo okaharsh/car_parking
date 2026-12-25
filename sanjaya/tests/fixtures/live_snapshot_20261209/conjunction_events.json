@@ -1,0 +1,41 @@
+{
+ "metadata": {
+  "generation_timestamp": "2026-12-09T13:31:41.480493Z",
+  "screening_scope": "FULL_CATALOGUE",
+  "window_start_utc": "2026-12-09T13:31:19.360036Z",
+  "window_end_utc": "2026-12-09T17:31:19.360036Z",
+  "screening_method": "vectorized SGP4 + cKDTree + speed-aware linear bound + bounded TCA minimization",
+  "prediction_window_hours": 4.0,
+  "time_step_seconds": 10.0,
+  "miss_distance_threshold_km": 10.0,
+  "min_relative_velocity_km_s": 1.0,
+  "filtering_rule": "Pairs with relative speed below 1.0 km/s at closest approach are listed separately from fast crossings. These slow encounters include docked and formation-flying objects, but speed alone cannot tell them apart from a genuine slow approach.",
+  "coordinate_frame": "TEME",
+  "position_units": "kilometres",
+  "velocity_units": "kilometres per second",
+  "catalogue_count": 3114,
+  "unique_valid_objects": 3114,
+  "duplicate_records_skipped": 0,
+  "objects_screened": 3114,
+  "excluded_propagation_count": 0,
+  "candidate_pairs": 779,
+  "broad_candidate_intervals": 971,
+  "refinement_count": 971,
+  "event_count": 527,
+  "co_flying_filtered_count": 57,
+  "demo_pair_norads": [
+   30802,
+   33741
+  ],
+  "demo_pair_included": false,
+  "runtime_seconds": 6.7691,
+  "input_data_age_hours": 758.4167,
+  "oldest_input_epoch": "2026-11-07T23:06:19.255104Z",
+  "newest_input_epoch": "2026-12-09T09:47:55.969152Z",
+  "collision_probability": "unavailable: OMM data provides no covariance",
+  "risk_bands": "prototype miss-distance categories only; not collision probability",
+  "sgp4_initialization_errors": [],
+  "sgp4_propagation_errors": []
+ },
+ "events": []
+}

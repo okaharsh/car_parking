@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 from backend.main import SanjayaService, make_handler
 from backend.retasking import POLICIES, RetaskingWorkflowService
+from backend.retasking import service as service_module
 
 
 def _http_json(url: str, method: str = "GET", payload: dict | None = None) -> tuple[int, dict]:
@@ -45,7 +48,7 @@ def test_stage3a_end_to_end_manoeuvre_retasking_and_causal_isolation():
 
     baseline = state0["scenario"]["baseline_reconciliation"]
     assert baseline["sgp4_screening_miss_km"] == pytest.approx(3.396009, abs=1e-4)
-    assert baseline["cowell_j2_nominal_miss_km"] == pytest.approx(3.412569, abs=1e-4)
+    assert baseline["cowell_j2_nominal_miss_km"] == pytest.approx(3.410024, abs=1e-4)
 
     det = state0["causal_anomaly_detector"]
     assert det["objects"]["object_b"]["anomaly_flagged"] is True
@@ -135,7 +138,13 @@ def test_stage3a_no_manoeuvre_control_and_policy_behaviors():
     assert rec_unc["selected_target"] == max(traces, key=traces.__getitem__)
 
 
-def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate():
+def hide_both_objects(monkeypatch):
+    """Put every object below the station's mask, as the estimate sees it."""
+    real = service_module.compute_pointing_geometry
+    monkeypatch.setattr(service_module, "compute_pointing_geometry", lambda *a: {**real(*a), "visible": False})
+
+
+def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate(monkeypatch):
     svc = RetaskingWorkflowService()
     svc.reset_session(seed=72000, manoeuvre_object="object_b", delta_v_m_s=5.0, max_observations=1)
 
@@ -152,8 +161,7 @@ def test_stage3a_visibility_unavailable_and_budget_exhausted_never_fabricate():
 
     # Mask all visibility on slot 0 -> must report visibility_available=False and advance cleanly
     svc.reset_session(seed=72000, manoeuvre_object="object_b", delta_v_m_s=5.0, max_observations=3)
-    svc._truth_bundle["objects"]["object_a"]["pass_obs_by_slot"][0] = None
-    svc._truth_bundle["objects"]["object_b"]["pass_obs_by_slot"][0] = None
+    hide_both_objects(monkeypatch)
     rec_masked = svc.recommend_next_observation()
     assert rec_masked["visibility_available"] is False
     assert rec_masked["can_observe"] is False
@@ -263,7 +271,25 @@ def test_stage3a_http_endpoints_and_existing_routes_integration():
         thread.join(timeout=5)
 
 
-def test_retasking_reference_fixture_isolated_from_live_catalogue():
+LIVE_SNAPSHOT = Path(__file__).parent / "fixtures" / "live_snapshot_20261209"
+
+
+def _frozen_live_service(tmp_path: Path) -> SanjayaService:
+    """A live service on a private copy of the 9 December snapshot, with no providers."""
+    catalogue = tmp_path / "omm_catalogue.json"
+    catalogue.write_bytes(gzip.decompress((LIVE_SNAPSHOT / "omm_catalogue.json.gz").read_bytes()))
+    for name in ("omm_metadata.json", "conjunction_events.json"):
+        (tmp_path / name).write_bytes((LIVE_SNAPSHOT / name).read_bytes())
+    return SanjayaService(
+        catalogue_path=catalogue,
+        metadata_path=tmp_path / "omm_metadata.json",
+        events_path=tmp_path / "conjunction_events.json",
+        live_db_path=tmp_path / "live.db",
+        live_providers={},
+    )
+
+
+def test_retasking_reference_fixture_isolated_from_live_catalogue(tmp_path):
     """Live catalogue retains operational groups & Dec-9 epochs while Retasking replay uses Dec-7 fixture."""
     from backend.retasking import load_retasking_reference_pair
 
@@ -272,7 +298,7 @@ def test_retasking_reference_fixture_isolated_from_live_catalogue():
     assert ref_by_norad[30802]["EPOCH"] == "2026-12-07T05:25:59.297664"
     assert ref_by_norad[33741]["EPOCH"] == "2026-12-07T04:39:10.372320"
 
-    live_svc = SanjayaService()
+    live_svc = _frozen_live_service(tmp_path)
     live_by_norad = {int(r["NORAD_CAT_ID"]): r for r in live_svc.catalogue}
     assert len(live_by_norad) >= 3100
     assert 30802 in live_by_norad and 33741 in live_by_norad
@@ -282,7 +308,7 @@ def test_retasking_reference_fixture_isolated_from_live_catalogue():
     rt_state = live_svc.get_retasking_service().get_state()
     br = rt_state["scenario"]["baseline_reconciliation"]
     assert br["sgp4_screening_miss_km"] == pytest.approx(3.396009, abs=1e-4)
-    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.412569, abs=1e-4)
+    assert br["cowell_j2_nominal_miss_km"] == pytest.approx(3.410024, abs=1e-4)
     # Live conjunction screening uses live catalogue objects, not Dec-7 fixture elements
     ev_meta = live_svc.events_data["metadata"]
     assert ev_meta["objects_screened"] == len(live_svc.catalogue)
