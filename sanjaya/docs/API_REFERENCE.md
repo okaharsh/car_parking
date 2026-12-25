@@ -7,7 +7,7 @@ Served by `python -m backend.main` (default `http://127.0.0.1:8765`, configurabl
 ## Core Operational Endpoints
 
 ### `GET /api/health`
-Returns concise backend readiness and scope summary: `{ status ("ok" | "degraded"), server_utc, freshness_state, catalogue_count, propagated_count, conjunction_count, scope: "single_pair", collision_probability_valid: false, autonomous_collision_avoidance: false, provenance }`.
+Returns backend readiness, scope summary, and automated scheduler telemetry: `{ status ("ok" | "degraded"), server_utc, freshness_state, catalogue_count, propagated_count, conjunction_count, scheduler_enabled, scheduler_running, scheduler, scope: "single_pair", collision_probability_valid: false, autonomous_collision_avoidance: false, provenance }`.
 
 ### `GET /api/state`
 Returns `{ server_utc, freshness, catalogue, positions, events }` containing the cached OMM catalogue, current UTC SGP4 TEME propagation payload, freshness status, and conjunction watch events. `events` holds `metadata` (screening window and scope), `events` (fast crossings) and `co_flying_events` (pairs below 1 km/s).
@@ -92,3 +92,34 @@ Read-only audit export of the active single-pair retasking observation log (with
 Runs paired comparison across all 4 policies (`CATALOGUE_ONLY`, `ROUND_ROBIN`, `UNCERTAINTY_ONLY`, `DECISION_IMPACT`). Enforces strict integer bounds `1 <= n_trials <= 50` (and strict integral `seed` if given).
 - `n_trials = 1`: runs `run_retasking_policy_comparison` (`mode: "SINGLE_PAIRED_TRIAL"`).
 - `1 < n_trials <= 50`: runs `run_retasking_monte_carlo` (`mode: "PAIRED_MONTE_CARLO"`).
+
+---
+
+## Live Catalogue Infrastructure & Scheduler Endpoints (Phase 6 / 6.5)
+
+Backed by SQLite Single Source of Truth (`LiveCatalogueStore` / `LiveIngestionService`), strict epoch-age freshness policies, and DB-leased automated background polling:
+
+- `GET /api/catalogue/status` — Catalogue freshness summary, provider health, and active worker scheduler state.
+- `GET /api/catalogue/health` — Ingestion & SQLite store health metrics.
+- `GET /api/catalogue/freshness` — Freshness distribution (`FRESH`, `AGING`, `STALE`, `UNKNOWN`) separated from HTTP retrieval timestamps.
+- `GET /api/catalogue/freshness/<norad_id>?max_freshness_hours=<float>` — Per-object downstream freshness check (`stale_mode`, `max_freshness_violated`, `covariance_available: false`).
+- `GET /api/catalogue/satellites?freshness=&provider=&group=&q=&sort_by=&sort_dir=&limit=&offset=` — Paginated SQLite active-record query (`sort_by`: `epoch_age | fetched_at | norad | name`).
+- `GET /api/catalogue/satellites/<norad_id>` and `GET /api/catalogue/satellites/<norad_id>/history` — Active record, freshness evaluation, and version history.
+- `GET /api/catalogue/providers` and `GET /api/catalogue/providers/<provider_id>` — CelesTrak / Space-Track provider health and circuit-breaker state.
+- `GET /api/catalogue/jobs?limit=<1..200>` and `GET /api/catalogue/diagnostics` — Ingestion job audit log, validation failures, and multi-source reconciliations.
+- `GET /api/catalogue/scheduler` — Worker lease status (`scheduler_enabled`, `scheduler_running`, `is_leader`, `leader_lease`, `last_scheduled_check`, `next_scheduled_check`).
+- `POST /api/catalogue/refresh` (`{"groups"?, "norad_ids"?, "force"?, "async"?}`), `POST /api/catalogue/refresh/<norad_id>`, and `POST /api/catalogue/refresh-group` — Trigger policy-compliant provider refreshes (respecting cooldowns and job locks; returns `409`/`429` if locked/cooled down).
+- `GET|POST /api/catalogue/benchmark` — Runs the deterministic 15-scenario simulated ingestion benchmark (`0` external network calls).
+
+---
+
+## Multi-Sensor Fusion, Tracking, UKF, Anomaly, ML & Constrained Planner Research Endpoints
+
+All endpoints below operate on `PUBLIC` OMM priors, `PREDICTED` dynamics, and `SIMULATED` sensor streams / test stimuli (no hidden truth leakage into filters or schedulers):
+
+- **Multi-Sensor EKF Fusion (Optical + Radar + LiDAR):** `GET /api/retasking/sensors`, `GET|POST /api/retasking/fusion` (`target_object`, `optical_station_mode`, sensor toggles, `enable_chi2_gating`, `seed`).
+- **Multi-Object Association & Tracking Lifecycle:** `GET /api/tracking/tracks`, `GET /api/tracking/tracks/<track_id>`, `GET /api/tracking/observations`, `GET /api/tracking/associations`, `GET /api/tracking/metrics`, `POST /api/tracking/run` (`strategy`, `estimator_type`, `sensor_outage_mode`, `missed_detection_prob`, `include_outliers`, `seed`).
+- **Scaled UKF vs EKF Benchmark:** `GET|POST /api/ukf/config`, `GET|POST /api/ukf/compare`, `GET /api/ukf/diagnostics`.
+- **GLR / CUSUM Statistical Anomaly & Sensor Fault Diagnostics:** `GET /api/anomalies`, `GET|POST /api/anomalies/config`, `POST /api/anomalies/run`, `GET /api/anomalies/benchmark`, `GET /api/anomalies/<track_id>`. Note: flags `ORBITAL_ANOMALY_CANDIDATE` from persistent residual divergence only — not confirmed satellite manoeuvres.
+- **Physics-Informed ML Residual Correction & OOD Gating:** `GET /api/ml-correction/status`, `POST /api/ml-correction/train`, `POST /api/ml-correction/predict`, `GET|POST /api/ml-correction/benchmark`, `GET /api/ml-correction/evaluate`. SGP4-to-Cowell disagreements represent model mismatch only; automatic physical fallback (`g = 0`) triggers outside the validated LEO regime.
+- **Constrained Multi-Sensor Observation Scheduler (Phase 5):** `GET /api/retasking/status`, `GET|POST /api/retasking/config`, `GET /api/retasking/opportunities`, `GET /api/retasking/priorities`, `GET /api/retasking/schedule`, `GET /api/retasking/diagnostics`, `POST /api/retasking/plan`, `POST /api/retasking/replan`, `POST /api/retasking/evaluate`.

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 import threading
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
@@ -269,7 +271,25 @@ def test_stage3a_http_endpoints_and_existing_routes_integration():
         thread.join(timeout=5)
 
 
-def test_retasking_reference_fixture_isolated_from_live_catalogue():
+LIVE_SNAPSHOT = Path(__file__).parent / "fixtures" / "live_snapshot_20261209"
+
+
+def _frozen_live_service(tmp_path: Path) -> SanjayaService:
+    """A live service on a private copy of the 9 December snapshot, with no providers."""
+    catalogue = tmp_path / "omm_catalogue.json"
+    catalogue.write_bytes(gzip.decompress((LIVE_SNAPSHOT / "omm_catalogue.json.gz").read_bytes()))
+    for name in ("omm_metadata.json", "conjunction_events.json"):
+        (tmp_path / name).write_bytes((LIVE_SNAPSHOT / name).read_bytes())
+    return SanjayaService(
+        catalogue_path=catalogue,
+        metadata_path=tmp_path / "omm_metadata.json",
+        events_path=tmp_path / "conjunction_events.json",
+        live_db_path=tmp_path / "live.db",
+        live_providers={},
+    )
+
+
+def test_retasking_reference_fixture_isolated_from_live_catalogue(tmp_path):
     """Live catalogue retains operational groups & Dec-9 epochs while Retasking replay uses Dec-7 fixture."""
     from backend.retasking import load_retasking_reference_pair
 
@@ -278,7 +298,7 @@ def test_retasking_reference_fixture_isolated_from_live_catalogue():
     assert ref_by_norad[30802]["EPOCH"] == "2026-12-07T05:25:59.297664"
     assert ref_by_norad[33741]["EPOCH"] == "2026-12-07T04:39:10.372320"
 
-    live_svc = SanjayaService()
+    live_svc = _frozen_live_service(tmp_path)
     live_by_norad = {int(r["NORAD_CAT_ID"]): r for r in live_svc.catalogue}
     assert len(live_by_norad) >= 3100
     assert 30802 in live_by_norad and 33741 in live_by_norad

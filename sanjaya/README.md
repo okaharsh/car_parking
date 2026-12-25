@@ -3,8 +3,8 @@
 > **"We don't spend sensor time on certainty. We spend it on decisions."**
 
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](requirements.txt)
-[![Tests: Python](https://img.shields.io/badge/pytest-406%20passed%20%7C%201%20xfailed-2ea44f)](tests/)
-[![Tests: Frontend](https://img.shields.io/badge/node%20--test-69%20passed-2ea44f)](tests/)
+[![Tests: Python](https://img.shields.io/badge/pytest-471%20passed%20%7C%201%20xfailed-2ea44f)](tests/)
+[![Tests: Frontend](https://img.shields.io/badge/node%20--test-98%20passed-2ea44f)](tests/)
 [![3D Engine](https://img.shields.io/badge/Three.js-r170%20(Vendored)-000000)](frontend/vendor/three/)
 [![Propagator](https://img.shields.io/badge/SGP4%20%2B%20Cowell%2BJ2-DOP853-0b7285)](backend/orbital/propagator.py)
 [![Offline Capable](https://img.shields.io/badge/Frontend-Offline%20Ready-1c7ed6)](frontend/)
@@ -56,7 +56,7 @@ SANJAYA couples a **full-catalogue orbital monitoring & screening workspace** wi
 - **Two-Way Light-Time Simulated LiDAR & Joseph EKF (Stage 2B):** Computes uplink/downlink light-time geometry from Almaty Tien Shan (`43.222° N, 76.851° E`, `15°` elevation mask) with finite-difference-verified 6D TEME Jacobians and PSD-checked Joseph-form covariance updates.
 - **3D Decision-Impact Policy (`DECISION_IMPACT`):** Uses deterministic Gauss-Hermite observation quadrature and 3D Rao-Blackwellized Sobol integration (`1,024` orthogonal points) to score candidates by Expected Information Gain across conjunction screening bands:
   $$\text{Score}_i = H_{\text{3D}}(C_{\text{pre}}) - \mathbb{E}_{z}\!\left[H_{\text{3D}}(C_{\text{post}} \mid z_i)\right]$$
-- **Interactive Mission Control & Conjunction Decision Lab:** Includes step-by-step simulated execution (`Execute Next Observation`), 1-trial and 8-trial Monte Carlo four-policy benchmarks, the **Conjunction Decision Lab** workspace (synchronized 100-event Conjunction Watch selector, schematic encounter visualization, closed-loop summary schema adapter, and strict `PUBLIC`/`PREDICTED`/`SIMULATED`/`EVALUATION` separation), an interactive 9-step Guided Demo, and an 11-module **Learn SANJAYA** curriculum.
+- **Interactive Mission Control & Conjunction Decision Lab:** Includes a **5-view Beginner/Researcher Intelligent Retasking workspace** (`Overview`, `Targets`, `Sensors`, `Schedule`, `Impact & Analysis`) exposing step-by-step simulated execution (`Execute Next Observation`), 1-trial and 8-trial Monte Carlo benchmarks, progressive research modules (Multi-Sensor EKF Fusion, Multi-Object Association, Scaled UKF, GLR/CUSUM Anomaly Diagnostics, Physics-Informed ML Orbit Correction with OOD gating, and Phase 5 Constrained Scheduling), a **Live Data** infrastructure monitor backed by SQLite SSOT and an automated CelesTrak scheduler, the **Conjunction Decision Lab** workspace (synchronized 100-event Conjunction Watch selector and schematic encounter visualization), an interactive 9-step Guided Demo, and an 11-module **Learn SANJAYA** curriculum.
 
 ---
 
@@ -132,9 +132,9 @@ sequenceDiagram
 | **Backend Runtime** | Python 3.12+ (`http.server.ThreadingHTTPServer`) | Built-in multithreaded REST API and static frontend host with thread-safe `RetaskingWorkflowService` locking (no heavy web framework required). |
 | **Astrodynamics** | `sgp4`, `scipy` (`DOP853`, `minimize_scalar`, `cKDTree`, `Sobol`), `numpy` | SGP4 OMM propagation, spatial pair culling, Cowell two-body + $J_2$ numerical integration, STM finite-difference checks, EKF linear algebra, and RB-Sobol / Gauss-Hermite quadrature. |
 | **Data Feeds** | `requests`, CSV OMM parser | CelesTrak GP feeds (`2 h` minimum refresh policy), optional Space-Track & N2YO REST integrations via backend environment variables. |
-| **Frontend UI** | Vanilla ES Modules, HTML5, CSS3 | Modular Mission Control panels ([dashboard.js](frontend/js/dashboard.js), [retasking.js](frontend/js/retasking.js), [conjunction_lab.js](frontend/js/conjunction_lab.js), [guided_tour.js](frontend/js/guided_tour.js), [learn_sanjaya.js](frontend/js/learn_sanjaya.js)). |
+| **Frontend UI** | Vanilla ES Modules, HTML5, CSS3 | Modular Mission Control panels ([dashboard.js](frontend/js/dashboard.js), [retasking.js](frontend/js/retasking.js), [retasking_state.js](frontend/js/retasking_state.js), [retasking_charts.js](frontend/js/retasking_charts.js), [retasking_components.js](frontend/js/retasking_components.js), [live_catalogue.js](frontend/js/live_catalogue.js), [conjunction_lab.js](frontend/js/conjunction_lab.js), [guided_tour.js](frontend/js/guided_tour.js), [learn_sanjaya.js](frontend/js/learn_sanjaya.js)). |
 | **3D Visualization** | Vendored Three.js `r170`, `satellite.js v6.0.2`, self-hosted WOFF2 fonts | Offline-ready WebGL Earth globe (`earth.glb`), ground track / orbit arcs, client-side SGP4 trajectory curves, and highlighted conjunction markers. |
-| **Testing** | `pytest`, Node.js built-in test runner (`node --test`) | `406` passing (`1` xfailed) Python backend/scientific tests (including `36/36` API, integration & closed-loop tests) and `69` JavaScript unit/contract tests. |
+| **Testing** | `pytest`, Node.js built-in test runner (`node --test`) | `471` passing (`1` xfailed) Python backend/scientific tests and `98` JavaScript unit/contract tests (`node --test`). |
 
 ---
 
@@ -317,10 +317,10 @@ node --test tests/*.mjs
 
 | Verification Check | Command / Target | Verified Result |
 | :--- | :--- | :--- |
-| **Full Python Test Suite** | `.venv\Scripts\python.exe -m pytest -q` | **`406 passed, 1 xfailed`** (`0` failed) |
-| **Backend API & Closed-Loop Suite** | `pytest tests\test_api_*.py tests\test_stage3*.py tests\test_closed_loop.py tests\test_live_integration.py -q` | **`36 passed`** (`0` failed) |
-| **Frontend Node Test Suite** | `node --test (Get-ChildItem tests\*.mjs).FullName` | **`69 passed`** (`0` failed, `0` skipped) |
-| **Live Browser QA (Chrome DevTools)** | `http://127.0.0.1:8765/frontend/` | **`11 / 11` passed** (`0` console errors; `100` events synced; boundaries `80, 81, 91, 100` verified) |
+| **Full Python Test Suite** | `.venv\Scripts\python.exe -m pytest -q` | **`471 passed, 1 xfailed`** (`0` failed) |
+| **Scheduler & Live Ingestion Suite** | `.venv\Scripts\python.exe -m pytest tests\test_phase65_scheduler.py tests\test_live_satellite_data_phase6.py -q` | **`22 passed`** (`0` failed) |
+| **Isolation, API & Integration Subset** | `.venv\Scripts\python.exe -m pytest tests\test_stage3a_backend_integration.py tests\test_live_integration.py tests\test_full_catalogue_screening.py -q` | **`27 passed`** (`0` failed) |
+| **Frontend Node Test Suite** | `node --test (Get-ChildItem tests\*.mjs).FullName` | **`98 passed`** (`0` failed, `0` skipped) |
 
 ---
 
@@ -374,7 +374,7 @@ sanjaya/
 │   ├── policy_robustness.py        # Multi-seed Monte Carlo policy sweep runner
 │   ├── run_demo_walkthrough.py     # Offline deterministic CLI 10-step walkthrough
 │   └── validation_runs.py          # Reference-pair strategy validation suite
-├── tests/                          # 406 passing (1 xfailed) pytest tests + 69 Node --test checks
+├── tests/                          # 471 passing (1 xfailed) pytest tests, 98 Node --test checks & isolated Dec-9 fixture snapshot
 ├── .env.example                    # Safe environment variable placeholders
 ├── .gitignore
 ├── CREDITS.md
@@ -386,7 +386,8 @@ sanjaya/
 
 ## Current Status, Limitations & Assumptions
 
-- **Implementation Status:** Core catalogue ingestion, full-catalogue conjunction screening, Stage 2A causal anomaly detection, Stage 2B Almaty LiDAR & Joseph EKF, Stage 2C 3D RB-Sobol policy scoring, closed-loop benchmark engine, Stage 3A REST workflow, Stage 3B Web Mission Control, Conjunction Decision Lab UI (synced 100-event selector + schematic charts), offline asset vendoring, and Conjunction Watch object disambiguation are complete and verified (`406 passed, 1 xfailed` Python, `69 passed` Node, `11/11` Browser QA checks).
+- **Implementation Status:** Core catalogue ingestion + SQLite SSOT (`LiveIngestionService`) with DB-leased automated background scheduler failover, full-catalogue conjunction screening, Stage 2A causal anomaly detection + GLR/CUSUM diagnostics, Stage 2B Almaty LiDAR & Joseph EKF (plus Multi-Sensor EKF, Multi-Object Association & Scaled UKF modules), Stage 2C 3D RB-Sobol policy scoring, Physics-Informed ML Orbit Correction with OOD gating, Phase 5 Constrained Scheduler, closed-loop benchmark engine, Stage 3A/Phase 1–6.5 REST API, 5-view Beginner/Researcher Intelligent Retasking UI, Live Data Monitor, Conjunction Decision Lab UI (synced 100-event selector + schematic charts), offline asset vendoring, and Conjunction Watch object disambiguation are complete and verified (`471 passed, 1 xfailed` Python, `98 passed` Node).
+- **Important Runtime Note:** When the live server runs a scheduled or manual catalogue update, SQLite `data/sanjaya_live_catalogue.db` becomes the canonical runtime store and `sync_json=True` refreshes `data/omm_catalogue.json` / `data/omm_metadata.json` locally; tests isolate themselves from live catalogue drift using [tests/fixtures/live_snapshot_20261209/](tests/fixtures/live_snapshot_20261209/README.md).
 - **Key Limitations:**
   1. **Synthetic Tracking & Covariance:** Public OMM elements lack uncertainty tensors; prior covariances, `150 m` anomaly position fixes, injected velocity impulses, and `10 m` two-way LiDAR measurements are simulated.
   2. **Closed-Loop HTTP Endpoint Deferred:** `backend/retasking/closed_loop.py` and `docs/evidence/closed_loop/summary.json` are implemented and verified, while `backend/main.py` does not yet expose an HTTP route serving closed-loop payloads directly to the frontend (so Conjunction Lab cleanly displays its unavailable state in live mode).
