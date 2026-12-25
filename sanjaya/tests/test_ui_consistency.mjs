@@ -141,14 +141,8 @@ test("the demo card moves left on steps whose content sits on the right", () => 
   assert.match(fs.readFileSync(path.resolve("frontend/css/style.css"), "utf8"), /\.guided-tour-dock\.dock-left\s*\{/);
 });
 
-test("retasking step labels appear on screen in the order the Guided Demo visits them", () => {
-  const onScreen = [...html.matchAll(/class="step-tag">STEP (\w+)</g)].map((m) => m[1]);
-  assert.deepEqual(onScreen, ["1", "2", "3", "4A", "4B", "5", "6", "7A", "7B"]);
-
-  const positions = GUIDED_STEPS.filter((s) => s.view === "retasking").map((s) => {
-    const name = s.highlightSelector.slice(1);
-    return html.search(new RegExp(s.highlightSelector.startsWith("#") ? `id="${name}"` : `class="${name}[ "]`));
-  });
-  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+test("retasking 5-section mission architecture matches Overview -> Targets -> Sensors -> Schedule -> Impact order", () => {
+  const sections = [...html.matchAll(/data-rt-panel="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sections, ["overview", "targets", "sensors", "schedule", "impact"]);
   assert.doesNotMatch(JSON.stringify(GUIDED_STEPS), /below or in the control bar/);
 });

@@ -199,6 +199,15 @@ export class GuidedTourController {
     if (step.highlightSelector) {
       const target = document.querySelector(step.highlightSelector);
       if (target) {
+        const panel = target.closest?.("[data-rt-panel]");
+        const sec = panel?.dataset?.rtPanel;
+        if (sec) {
+          document.querySelector(`#rt-subnav [data-rt-section="${sec}"]`)?.click?.();
+        }
+        const detailsAncestor = target.closest?.("details");
+        if (detailsAncestor && "open" in detailsAncestor) {
+          detailsAncestor.open = true;
+        }
         target.classList.add("tour-highlight");
         if (typeof target.scrollIntoView === "function" && step.view === "retasking") {
           target.scrollIntoView({ behavior: "smooth", block: "nearest" });
