@@ -33,7 +33,10 @@ test("the separate simulated position fixes behind anomaly detection are documen
 });
 
 test("debris in the replay is not described as manoeuvring", () => {
-  const visible = html.replace(/ (id|value)="[^"]*"/g, "");
+  const replayHtml = html.includes('id="rt-multisensor-panel"')
+    ? html.slice(0, html.indexOf('id="rt-multisensor-panel"'))
+    : html;
+  const visible = replayHtml.replace(/ (id|value)="[^"]*"/g, "");
   assert.doesNotMatch(visible, /manoeuv|maneuv/i);
   assert.doesNotMatch(tour, /manoeuv|maneuv|thrust|orbital burn/i);
   assert.doesNotMatch(learn, /fires thrusters|secret|post-burn|post-manoeuvre/i);

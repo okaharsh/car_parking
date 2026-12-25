@@ -33,6 +33,7 @@
         <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunction Watch</button>
         <button class="nav-item" data-view="retasking" title="What should we observe next?">Intelligent Retasking</button>
         <button class="nav-item" data-view="decision-lab" title="Closed-loop conjunction encounter &amp; decision comparison lab">Conjunction Lab</button>
+        <button class="nav-item" data-view="live-data" title="Live satellite catalogue ingestion, freshness, providers and version history">Live Data</button>
         <span class="nav-sep" aria-hidden="true"></span>
         <button class="nav-item nav-learn" data-view="learn"
           title="Beginner-friendly platform walkthrough and documentation">Learn SANJAYA</button>
@@ -365,8 +366,7 @@
           <div class="event-detail-actions">
             <button id="investigate-in-retasking" class="inline-demo-link" type="button">Investigate in Retasking
               →</button>
-            <button id="investigate-in-decision-lab" class="inline-demo-link" type="button">Open in Conjunction Lab
-              →</button>
+              <button id="investigate-in-decision-lab" class="inline-demo-link secondary" type="button">Open in Conjunction Lab →</button>
           </div>
         </aside>
       </section>
@@ -650,6 +650,653 @@
               </table>
             </div>
           </article>
+
+          <article id="rt-multisensor-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">MULTI-SENSOR</b> OPTICAL · RADAR · LIDAR EKF FUSION</span>
+                <h3>Heterogeneous Measurement Fusion Comparison</h3>
+              </div>
+              <span id="rt-ms-badge" class="rt-chip">SIMULATED SUITE</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Target
+                <select id="rt-ms-target">
+                  <option value="object_b" selected>Object B (33741 · Terminator Pass)</option>
+                  <option value="object_a">Object A (30802)</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Optical Site
+                <select id="rt-ms-optical-site">
+                  <option value="terminator" selected>Utqiagvik Terminator (Sunlit)</option>
+                  <option value="almaty">Almaty Midnight (Earth Eclipse)</option>
+                </select>
+              </label>
+              <label class="rt-ms-check"><input type="checkbox" id="rt-ms-opt" checked /> Optical (Az/El)</label>
+              <label class="rt-ms-check"><input type="checkbox" id="rt-ms-rad" checked /> Radar (ρ, ρ̇)</label>
+              <label class="rt-ms-check"><input type="checkbox" id="rt-ms-lid" checked /> LiDAR (2-Way ρ)</label>
+              <button id="rt-ms-run-btn" class="rt-btn primary sm" type="button">Run Multi-Sensor Fusion</button>
+            </div>
+            <p id="rt-ms-error" class="rt-error-banner" hidden></p>
+            <div id="rt-ms-availability" class="rt-ms-avail-strip"></div>
+            <div class="rt-log-wrap">
+              <table class="rt-table rt-ms-table">
+                <thead>
+                  <tr>
+                    <th>Sensor Configuration</th>
+                    <th>Updates</th>
+                    <th>TCA Pos Err (km)</th>
+                    <th>TCA Vel Err (km/s)</th>
+                    <th>Pos RSS σ (km)</th>
+                    <th>Vel RSS σ (km/s)</th>
+                    <th>Norm NIS (~1.0) · Raw (DOF)</th>
+                    <th>Covariance</th>
+                  </tr>
+                </thead>
+                <tbody id="rt-ms-compare-body">
+                  <tr><td colspan="8" class="rt-empty-cell">Click <b>Run Multi-Sensor Fusion</b> to evaluate Optical, Radar, LiDAR, and fused EKF performance.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <details class="rt-log-details">
+              <summary>Selected fused residual telemetry (last 12 updates)</summary>
+              <div class="rt-log-wrap">
+                <table class="rt-table">
+                  <thead>
+                    <tr>
+                      <th>Sensor</th>
+                      <th>Type</th>
+                      <th>Offset</th>
+                      <th>Mean/Raw Meas</th>
+                      <th>NIS</th>
+                      <th>Pos σ (Pre → Post)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rt-ms-obs-body">
+                    <tr><td colspan="6" class="rt-empty-cell">No multi-sensor fusion run executed yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </details>
+            <p class="rt-footnote">All Optical (topocentric SEZ angles with twilight &amp; Earth-shadow eclipse gating), Radar (range &amp; Doppler range-rate), and LiDAR measurements and covariances are explicitly SIMULATED.</p>
+          </article>
+
+          <article id="rt-tracking-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">TRACKING</b> MULTI-OBJECT OBSERVATION ASSOCIATION</span>
+                <h3>Track Lifecycle, Gating &amp; Association Inspection</h3>
+              </div>
+              <span id="rt-trk-badge" class="rt-chip">PREDICTED / SIMULATED</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Estimator
+                <select id="rt-trk-estimator">
+                  <option value="ekf" selected>EKF (Joseph)</option>
+                  <option value="ukf">UKF (Scaled UT)</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Strategy
+                <select id="rt-trk-strategy">
+                  <option value="global_hungarian" selected>Global Hungarian</option>
+                  <option value="nearest_neighbor">Nearest Neighbor</option>
+                  <option value="probabilistic_pda">Probabilistic PDA</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Outage / Regime
+                <select id="rt-trk-outage">
+                  <option value="none" selected>Full Handoff + Outliers</option>
+                  <option value="partial_radar_outage">Partial Radar Outage</option>
+                  <option value="optical_eclipse">Optical Eclipse Outage</option>
+                  <option value="radar_dropout">Radar Dropout</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Missed Prob
+                <select id="rt-trk-miss">
+                  <option value="0" selected>0%</option>
+                  <option value="0.25">25% (Coasting)</option>
+                  <option value="0.5">50% (Loss Stress)</option>
+                </select>
+              </label>
+              <label class="rt-ms-check"><input type="checkbox" id="rt-trk-outliers" checked /> Inject Clutter Outliers</label>
+              <button id="rt-trk-run-btn" class="rt-btn primary sm" type="button">Run Multi-Target Tracking</button>
+            </div>
+            <p id="rt-trk-error" class="rt-error-banner" hidden></p>
+            <div id="rt-trk-overview" class="rt-ms-avail-strip"></div>
+            <div id="rt-trk-metrics-strip" class="rt-kv-grid rt-trk-metrics"></div>
+
+            <div class="rt-two-col rt-trk-split">
+              <div>
+                <h4 class="rt-subhead">Track Catalogue &amp; Lifecycle</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Track</th>
+                        <th>State</th>
+                        <th>Identity / NORAD</th>
+                        <th>Sensors</th>
+                        <th>Hits / Rej</th>
+                        <th>Pos σ / Vel σ</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-trk-list-body">
+                      <tr><td colspan="6" class="rt-empty-cell">Click <b>Run Multi-Target Tracking</b> to evaluate active tracks.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="rt-subhead">Selected Track Investigation</h4>
+                <div id="rt-trk-detail-box" class="rt-trk-detail-box">
+                  <div class="rt-empty-msg">Select a track row to inspect state vector, sensor handoff timeline, and uncertainty evolution.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="rt-trk-assoc-header">
+              <h4 class="rt-subhead">Association &amp; Gating Inspection</h4>
+              <label class="rt-ms-field">Filter
+                <select id="rt-trk-assoc-filter">
+                  <option value="all" selected>All Evaluated</option>
+                  <option value="accepted">Accepted EKF Updates</option>
+                  <option value="ambiguous">Ambiguous</option>
+                  <option value="rejected">Rejected / Gated / Initiated</option>
+                </select>
+              </label>
+            </div>
+            <div class="rt-log-wrap">
+              <table class="rt-table">
+                <thead>
+                  <tr>
+                    <th>Obs ID</th>
+                    <th>Sensor</th>
+                    <th>Time (UTC)</th>
+                    <th>Top Candidates (Norm NIS / NLL / P)</th>
+                    <th>Mode</th>
+                    <th>Assignment</th>
+                    <th>Rejection / Note</th>
+                  </tr>
+                </thead>
+                <tbody id="rt-trk-assoc-body">
+                  <tr><td colspan="7" class="rt-empty-cell">No multi-object associations evaluated yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="rt-footnote">Track states are PREDICTED EKF/UKF estimates driven by SIMULATED sensors and PUBLIC OMM priors; zero hidden truth states are exposed to track endpoints or association policies.</p>
+          </article>
+
+          <article id="rt-ukf-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">NONLINEAR UKF</b> EKF vs UKF COMPARISON</span>
+                <h3>Nonlinear Unscented Kalman Filter Benchmark &amp; Diagnostics</h3>
+              </div>
+              <span id="rt-ukf-badge" class="rt-chip">PREDICTED / SIMULATED</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Regime
+                <select id="rt-ukf-scenario">
+                  <option value="nominal_leo" selected>Nominal LEO (Low Nonlinearity)</option>
+                  <option value="poor_initial_estimate">Poor Initial Estimate (50 km)</option>
+                  <option value="eccentric_orbit">High-Eccentricity Orbit</option>
+                  <option value="longer_arc">Longer Sparse-Outage Arc</option>
+                  <option value="angular_wraparound">RA/Azimuth 0°/360° Wraparound</option>
+                  <option value="noisy_outage">Noisy Sparse Radar + Optical</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Target
+                <select id="rt-ukf-target">
+                  <option value="object_b" selected>Object B</option>
+                  <option value="object_a">Object A</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Trials
+                <select id="rt-ukf-trials">
+                  <option value="1">1 Trial</option>
+                  <option value="3" selected>3 Trials</option>
+                  <option value="5">5 Trials</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">α <input id="rt-ukf-alpha" type="number" min="0.01" max="1" step="0.05" value="0.5" /></label>
+              <label class="rt-ms-field">β <input id="rt-ukf-beta" type="number" min="0" max="10" step="0.5" value="2" /></label>
+              <label class="rt-ms-field">κ <input id="rt-ukf-kappa" type="number" min="-5" max="10" step="0.5" value="0" /></label>
+              <button id="rt-ukf-run-btn" class="rt-btn primary sm" type="button">Run EKF vs UKF Benchmark</button>
+            </div>
+            <p id="rt-ukf-error" class="rt-error-banner" hidden></p>
+            <div id="rt-ukf-regime-strip" class="rt-ms-avail-strip"></div>
+            <div id="rt-ukf-visual-bars" class="rt-ukf-bars"></div>
+            <div class="rt-log-wrap">
+              <table class="rt-table">
+                <thead>
+                  <tr>
+                    <th>Estimator</th>
+                    <th>Pos RMSE (km)</th>
+                    <th>Vel RMSE (km/s)</th>
+                    <th>Mean NEES</th>
+                    <th>95% NEES Cons.</th>
+                    <th>Mean Norm NIS</th>
+                    <th>Gated / Failed</th>
+                    <th>PSD / Repairs</th>
+                    <th>Runtime (ms)</th>
+                  </tr>
+                </thead>
+                <tbody id="rt-ukf-cmp-body">
+                  <tr><td colspan="9" class="rt-empty-cell">Click <b>Run EKF vs UKF Benchmark</b> to compare EKF vs UKF on shared simulated streams.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="rt-footnote">PUBLIC OMM priors propagated via PREDICTED Cowell+J2 dynamics against identical SIMULATED Optical/Radar/LiDAR streams. Any Cholesky fallback or PSD covariance repair is explicitly logged rather than silently masked.</p>
+          </article>
+
+          <article id="rt-anomaly-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">GLR / CUSUM</b> STATISTICAL ANOMALY INTELLIGENCE</span>
+                <h3>Maneuver-Like Residual Change-Point &amp; Sensor Fault Diagnostics</h3>
+              </div>
+              <span id="rt-anom-badge" class="rt-chip">PREDICTED / SIMULATED</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Scenario
+                <select id="rt-anom-scenario">
+                  <option value="maneuver_like_state_change" selected>Simulated Maneuver-Like Impulse</option>
+                  <option value="nominal_orbit">Nominal Orbit (Null Control)</option>
+                  <option value="isolated_optical_outlier">Isolated Optical Outlier</option>
+                  <option value="isolated_radar_outlier">Isolated Radar Outlier</option>
+                  <option value="persistent_optical_bias">Persistent Optical Bias</option>
+                  <option value="persistent_radar_degradation">Persistent Radar Degradation</option>
+                  <option value="short_duration_spike">Short-Duration Residual Spike</option>
+                  <option value="sensor_outage_recovery">Sensor Outage &amp; Recovery</option>
+                  <option value="incorrect_association">Incorrect Association Spike</option>
+                  <option value="force_model_mismatch">Force-Model Mismatch</option>
+                  <option value="ekf_vs_ukf_residual">EKF vs UKF Residual Check</option>
+                  <option value="multisensor_corroboration">Multi-Sensor Corroboration</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Estimator
+                <select id="rt-anom-estimator">
+                  <option value="ekf" selected>EKF</option>
+                  <option value="ukf">UKF</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">CUSUM h <input id="rt-anom-cusum-h" type="number" min="1" max="30" step="0.5" value="4.5" /></label>
+              <label class="rt-ms-field">GLR thr <input id="rt-anom-glr-thr" type="number" min="2" max="50" step="0.5" value="11.5" /></label>
+              <button id="rt-anom-run-btn" class="rt-btn primary sm" type="button">Run Anomaly Scenario</button>
+              <button id="rt-anom-bench-btn" class="rt-btn secondary sm" type="button">Run 12-Scenario Benchmark</button>
+            </div>
+            <p id="rt-anom-error" class="rt-error-banner" hidden></p>
+            <div id="rt-anom-summary-strip" class="rt-ms-avail-strip"></div>
+            <div id="rt-anom-candidates-strip" class="rt-ms-avail-strip"></div>
+            <div id="rt-anom-evidence-box" class="rt-trk-detail-box">
+              <div class="rt-empty-msg">Run an anomaly scenario or select a track to inspect GLR/CUSUM evidence, change-point estimate, and sensor corroboration.</div>
+            </div>
+            <div id="rt-anom-chart-wrap" class="rt-anom-chart-wrap"></div>
+            <div class="rt-two-col rt-trk-split">
+              <div>
+                <h4 class="rt-subhead">Track Residual &amp; Detector Timeline</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Time (UTC)</th>
+                        <th>Sensor</th>
+                        <th>Norm NIS</th>
+                        <th>CUSUM (+ / − / Mag)</th>
+                        <th>GLR Stat</th>
+                        <th>Class / Conf</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-anom-timeline-body">
+                      <tr><td colspan="6" class="rt-empty-cell">No anomaly timeline records evaluated yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="rt-subhead">12-Scenario Benchmark Metrics (SIMULATED)</h4>
+                <div id="rt-anom-bench-metrics" class="rt-kv-grid rt-trk-metrics"></div>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Scenario</th>
+                        <th>Persist Rate</th>
+                        <th>Orbital / Sensor / Out</th>
+                        <th>Delay (s)</th>
+                        <th>CP Err (s)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-anom-bench-body">
+                      <tr><td colspan="5" class="rt-empty-cell">Click <b>Run 12-Scenario Benchmark</b> to evaluate TPR, FPR, delay, and change-point accuracy.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <p class="rt-footnote">All anomaly benchmarks and synthetic fault injections are explicitly SIMULATED. An ORBITAL_ANOMALY_CANDIDATE reflects persistent causal residual divergence only — SANJAYA never claims a confirmed satellite maneuver from residuals alone.</p>
+          </article>
+
+          <article id="rt-ml-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">PHASE 4 ML</b> PHYSICS-INFORMED ORBIT CORRECTION</span>
+                <h3>Uncertainty-Aware Residual Propagation &amp; OOD Safety Gating</h3>
+              </div>
+              <span id="rt-ml-badge" class="rt-chip">PREDICTED / SIMULATED</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Target Object
+                <select id="rt-ml-object">
+                  <option value="33741" selected>NORAD 33741 (Held-Out LEO)</option>
+                  <option value="30802">NORAD 30802 (Held-Out LEO)</option>
+                  <option value="26407">NORAD 26407 (High-Alt OOD Test)</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Horizon
+                <select id="rt-ml-horizon">
+                  <option value="900">15 min (900s)</option>
+                  <option value="1800" selected>30 min (1800s)</option>
+                  <option value="3600">60 min (3600s)</option>
+                  <option value="5400">90 min (5400s)</option>
+                  <option value="21600">6 hr (21600s · OOD)</option>
+                </select>
+              </label>
+              <button id="rt-ml-pred-btn" class="rt-btn primary sm" type="button">Predict &amp; Check Gating</button>
+              <button id="rt-ml-eval-btn" class="rt-btn secondary sm" type="button">Train &amp; Run Held-Out Eval</button>
+            </div>
+            <p id="rt-ml-error" class="rt-error-banner" hidden></p>
+            <div id="rt-ml-provenance-strip" class="rt-ms-avail-strip">
+              <span class="rt-ms-pill"><strong>OMM</strong> PUBLIC</span>
+              <span class="rt-ms-pill cyan"><strong>SGP4 / COWELL / ML</strong> PREDICTED</span>
+              <span class="rt-ms-pill warn"><strong>HIGH-FI REF</strong> SIMULATED</span>
+              <span class="rt-ms-pill ok"><strong>BENCHMARK</strong> EVALUATION</span>
+            </div>
+            <div id="rt-ml-pred-box" class="rt-trk-detail-box">
+              <div class="rt-empty-msg">Click <b>Predict &amp; Check Gating</b> to run bounded ML residual correction with OOD &amp; energy gating, or run <b>Held-Out Evaluation</b>.</div>
+            </div>
+            <div id="rt-ml-eval-metrics" class="rt-kv-grid rt-trk-metrics"></div>
+            <div class="rt-two-col rt-trk-split">
+              <div>
+                <h4 class="rt-subhead">OOD Safety &amp; Fallback Verification</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>OOD Stress Case</th>
+                        <th>Gate Weight</th>
+                        <th>Fallback Status</th>
+                        <th>Exact Baseline</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-ml-ood-body">
+                      <tr><td colspan="4" class="rt-empty-cell">Run Held-Out Evaluation to verify automatic OOD physical fallbacks.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="rt-subhead">Held-Out Unseen Satellites (EVALUATION vs SIMULATED)</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>NORAD / dt</th>
+                        <th>Alt (km)</th>
+                        <th>Base Err → ML Err</th>
+                        <th>SGP4-Cowell Δ</th>
+                        <th>Gate / OOD dM</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-ml-eval-body">
+                      <tr><td colspan="5" class="rt-empty-cell">No held-out evaluation executed yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <p class="rt-footnote">SGP4-to-Cowell differences reflect model disagreement only — NOT real-world orbit error. Corrected predictions enforce x_corr = x_base + g * dx_ml with automatic physical fallback (g = 0) outside the validated LEO regime.</p>
+          </article>
+
+          <article id="rt-planner-panel" class="rt-module rt-module-wide">
+            <div class="rt-module-head">
+              <div><span class="eyebrow"><b class="step-tag">PHASE 5 PLANNER</b> ACTIVE OBSERVATION &amp; RETASKING ENGINE</span>
+                <h3>Resource-Constrained Sensor Scheduling, Information Gain &amp; Dynamic Replanning</h3>
+              </div>
+              <span id="rt-plan-badge" class="rt-chip">PREDICTED / SIMULATED</span>
+            </div>
+            <div class="rt-ms-controls">
+              <label class="rt-ms-field">Scheduler Mode
+                <select id="rt-plan-mode">
+                  <option value="CONJUNCTION_AWARE_EIG" selected>Conjunction-Aware EIG</option>
+                  <option value="INFORMATION_GAIN">Information Gain (Log-Det)</option>
+                  <option value="PRIORITY_ONLY">Priority Only (Greedy Baseline)</option>
+                  <option value="UNCERTAINTY_ONLY">Uncertainty Only (Greedy)</option>
+                  <option value="NO_RETASKING">No Retasking (Static Fixed)</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Estimator
+                <select id="rt-plan-estimator">
+                  <option value="ekf" selected>EKF (Joseph)</option>
+                  <option value="ukf">UKF (Sigma-Point)</option>
+                </select>
+              </label>
+              <label class="rt-ms-field">Budget
+                <select id="rt-plan-budget">
+                  <option value="4">4 Obs</option>
+                  <option value="6" selected>6 Obs</option>
+                  <option value="8">8 Obs</option>
+                </select>
+              </label>
+              <button id="rt-plan-run-btn" class="rt-btn primary sm" type="button">Generate Optimal Schedule</button>
+              <button id="rt-plan-replan-btn" class="rt-btn secondary sm" type="button">Simulate New Obs + Anomaly Replan</button>
+              <button id="rt-plan-eval-btn" class="rt-btn secondary sm" type="button">Run 5-Policy Closed-Loop Eval</button>
+            </div>
+            <p id="rt-plan-error" class="rt-error-banner" hidden></p>
+            <div id="rt-plan-sensors-strip" class="rt-ms-avail-strip"></div>
+
+            <div class="rt-two-col rt-trk-split">
+              <div>
+                <h4 class="rt-subhead">A. Target Priority Board (PREDICTED)</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Track / NORAD</th>
+                        <th>Pos σ / Growth</th>
+                        <th>Conj Relevance</th>
+                        <th>Anomaly</th>
+                        <th>Priority / Exp</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-plan-prio-body">
+                      <tr><td colspan="5" class="rt-empty-cell">Click <b>Generate Optimal Schedule</b> to score active tracks.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="rt-subhead">C. Observation Opportunity Board (Feasible vs Rejected)</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Target · Sensor</th>
+                        <th>Window</th>
+                        <th>LogDet EIG</th>
+                        <th>Conj Var Red</th>
+                        <th>Feasible / Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-plan-opp-body">
+                      <tr><td colspan="5" class="rt-empty-cell">No opportunities evaluated yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+
+            <div class="rt-two-col rt-trk-split">
+              <div>
+                <h4 class="rt-subhead">D. Resource-Constrained Schedule Timeline</h4>
+                <div class="rt-log-wrap">
+                  <table class="rt-table">
+                    <thead>
+                      <tr>
+                        <th>Status</th>
+                        <th>Target</th>
+                        <th>Sensor (Cost)</th>
+                        <th>Time Window</th>
+                        <th>EIG / Slew</th>
+                      </tr>
+                    </thead>
+                    <tbody id="rt-plan-sched-body">
+                      <tr><td colspan="5" class="rt-empty-cell">No scheduled observations yet.</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div>
+                <h4 class="rt-subhead">E. Dynamic Retasking Decisions &amp; Schedule Diff</h4>
+                <div id="rt-plan-replan-box" class="rt-trk-detail-box">
+                  <div class="rt-empty-msg">Click <b>Simulate New Obs + Anomaly Replan</b> to lock completed history and compare before/after schedule deltas.</div>
+                </div>
+              </div>
+            </div>
+
+            <h4 class="rt-subhead">F. Closed-Loop Policy Evaluation Dashboard (EVALUATION vs SIMULATED Truth)</h4>
+            <div class="rt-log-wrap">
+              <table class="rt-table">
+                <thead>
+                  <tr>
+                    <th>Strategy</th>
+                    <th>Pos RMSE (km)</th>
+                    <th>Trace Red (km²)</th>
+                    <th>LogDet (nats)</th>
+                    <th>Conj Var Red</th>
+                    <th>Util / Eff (nats/obs)</th>
+                    <th>Stability</th>
+                    <th>Violations</th>
+                  </tr>
+                </thead>
+                <tbody id="rt-plan-eval-body">
+                  <tr><td colspan="8" class="rt-empty-cell">Click <b>Run 5-Policy Closed-Loop Eval</b> to benchmark NO_RETASKING vs UNCERTAINTY_ONLY vs PRIORITY_ONLY vs INFORMATION_GAIN vs CONJUNCTION_AWARE_EIG.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="rt-footnote">All sensor networks, visibility intervals, and closed-loop benchmark truth states are SIMULATED. Expected Information Gain quantifies predicted uncertainty reduction — high covariance or high EIG does NOT imply confirmed collision probability reduction or maneuver confirmation.</p>
+          </article>
+        </div>
+      </section>
+
+      <section id="live-data-workspace" class="live-data-workspace panel" hidden aria-label="Live Satellite Catalogue Monitor">
+        <div class="live-shell">
+          <div class="live-head">
+            <div>
+              <span class="eyebrow">PHASE 6 · CONTINUOUS FRESHNESS &amp; PROVENANCE</span>
+              <h2>Live Satellite Catalogue Infrastructure</h2>
+            </div>
+            <div class="live-controls">
+              <button id="live-refresh-catalogue-btn" class="rt-btn primary" type="button">↻ Refresh Catalogue</button>
+              <select id="live-group-select" class="conjunction-select" aria-label="Select CelesTrak group">
+                <option value="stations" selected>stations</option>
+                <option value="oneweb">oneweb</option>
+                <option value="gps-ops">gps-ops</option>
+                <option value="galileo">galileo</option>
+                <option value="beidou">beidou</option>
+                <option value="weather">weather</option>
+                <option value="resource">resource</option>
+              </select>
+              <button id="live-refresh-group-btn" class="rt-btn secondary" type="button">Refresh Group</button>
+              <button id="live-run-benchmark-btn" class="rt-btn secondary" type="button">Run 15-Scenario Mock Benchmark</button>
+            </div>
+          </div>
+
+          <div id="live-stale-banner" class="live-stale-banner" hidden></div>
+          <div id="live-action-feedback" class="live-feedback" hidden></div>
+
+          <section id="live-scheduler-monitor" class="live-scheduler-monitor" aria-label="Automated Scheduler Monitor">
+            <h3 class="rt-subhead">Automated Orbital Data Refresh Scheduler</h3>
+            <div id="live-scheduler-body" class="live-scheduler-body">
+              <div class="rt-empty-msg">Loading scheduler telemetry…</div>
+            </div>
+          </section>
+
+          <section aria-label="Catalogue Freshness Overview">
+            <h3 class="rt-subhead">A. Catalogue Freshness Overview (Epoch Age vs Retrieval Age)</h3>
+            <div id="live-overview-cards" class="live-overview-cards"></div>
+          </section>
+
+          <section aria-label="Provider Health Status">
+            <h3 class="rt-subhead">C. Orbital Data Provider Health</h3>
+            <div id="live-provider-cards" class="live-provider-cards"></div>
+          </section>
+
+          <section aria-label="Satellite Freshness Table">
+            <div class="live-table-head">
+              <h3 class="rt-subhead">B. Satellite Element Freshness &amp; Availability</h3>
+              <div class="live-filter-row">
+                <input id="live-sat-search" class="conjunction-search" type="search" placeholder="Search NORAD, COSPAR, or Name" autocomplete="off">
+                <select id="live-freshness-filter" class="conjunction-select" aria-label="Filter by freshness">
+                  <option value="ALL" selected>All Freshness</option>
+                  <option value="FRESH">FRESH (&lt;=12h)</option>
+                  <option value="AGING">AGING (12–24h)</option>
+                  <option value="STALE">STALE (&gt;24h)</option>
+                </select>
+                <select id="live-provider-filter" class="conjunction-select" aria-label="Filter by provider">
+                  <option value="" selected>All Providers</option>
+                  <option value="celestrak">CelesTrak</option>
+                  <option value="space-track">Space-Track</option>
+                </select>
+                <select id="live-sort-by" class="conjunction-select" aria-label="Sort satellites">
+                  <option value="epoch_age" selected>Sort: Epoch Age</option>
+                  <option value="fetched_at">Sort: Fetch Age</option>
+                  <option value="norad">Sort: NORAD ID</option>
+                  <option value="name">Sort: Name</option>
+                </select>
+                <span id="live-sat-match-count" class="muted">—</span>
+              </div>
+            </div>
+            <div class="rt-log-wrap">
+              <table class="rt-table">
+                <thead>
+                  <tr>
+                    <th>NORAD</th>
+                    <th>Object / COSPAR / Ver</th>
+                    <th>Provider</th>
+                    <th>Epoch (UTC)</th>
+                    <th>Epoch Freshness</th>
+                    <th>Fetch Age</th>
+                    <th>Published</th>
+                    <th>Availability</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="live-sat-body">
+                  <tr><td colspan="9" class="rt-empty-cell">Loading live satellite records…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section id="live-history-drawer" class="live-history-drawer" hidden aria-label="Satellite Element Version History"></section>
+
+          <section aria-label="Ingestion Jobs and Benchmark">
+            <h3 class="rt-subhead">D. Ingestion Jobs &amp; Validation Activity</h3>
+            <div class="rt-log-wrap">
+              <table class="rt-table">
+                <thead>
+                  <tr>
+                    <th>Job ID</th>
+                    <th>Trigger · Target</th>
+                    <th>Status</th>
+                    <th>Valid / Received</th>
+                    <th>Updated / LKG</th>
+                    <th>Started (UTC)</th>
+                  </tr>
+                </thead>
+                <tbody id="live-jobs-body">
+                  <tr><td colspan="6" class="rt-empty-cell">No ingestion jobs recorded yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="live-benchmark-box" class="live-benchmark-box" hidden></div>
+          </section>
         </div>
       </section>
 

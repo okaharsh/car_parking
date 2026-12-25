@@ -208,7 +208,7 @@ export class Dashboard {
 
   setActiveView(view = "operational") {
     if (this.selectedEventIds) this.closeEventDetail();
-    const validViews = new Set(["operational", "catalogue", "conjunctions", "retasking", "decision-lab", "learn"]);
+    const validViews = new Set(["operational", "catalogue", "conjunctions", "retasking", "decision-lab", "live-data", "learn"]);
     const nextView = validViews.has(view) ? view : "operational";
     this.activeView = nextView;
     document.querySelectorAll(".nav-item").forEach((item) => {
@@ -225,6 +225,9 @@ export class Dashboard {
 
     const decisionLabWorkspace = document.querySelector("#decision-lab-workspace");
     if (decisionLabWorkspace) decisionLabWorkspace.hidden = nextView !== "decision-lab";
+
+    const liveDataWorkspace = document.querySelector("#live-data-workspace");
+    if (liveDataWorkspace) liveDataWorkspace.hidden = nextView !== "live-data";
 
     const learnWorkspace = document.querySelector("#learn-workspace");
     if (learnWorkspace) learnWorkspace.hidden = nextView !== "learn";

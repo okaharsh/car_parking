@@ -8,6 +8,7 @@ import csv
 import io
 import json
 import logging
+import math
 import mimetypes
 import os
 import sys
@@ -16,7 +17,7 @@ from datetime import datetime, timezone
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from sgp4.api import Satrec
@@ -28,20 +29,31 @@ from backend.ingestion.fetch_omm import (
     METADATA_PATH,
     MIN_CELESTRAK_UPDATE_SECONDS,
     _parse_iso_utc,
+    epoch_range,
     fetch_catalogue,
     load_cached_catalogue,
-    merge_records,
     save_catalogue,
+)
+_DEFAULT_FETCH_CATALOGUE = fetch_catalogue
+from backend.ingestion.live_benchmark import run_live_ingestion_benchmark
+from backend.ingestion.live_infrastructure import (
+    CelesTrakProviderAdapter,
+    LiveIngestionService,
+    SchedulerConfig,
+    SpaceTrackProviderAdapter,
+    redact_secrets,
 )
 from backend.ingestion.n2yo import N2YOComparator
 from backend.ingestion.spacetrack import SpaceTrackClient
 from backend.orbital.propagator import _as_omm_fields, _sgp4_result
-from backend.retasking import RetaskingWorkflowService
-from backend.screening.conjunction import OUTPUT_PATH as EVENTS_PATH, save_output, screen_full_catalogue
+
+if TYPE_CHECKING:
+    from backend.retasking import RetaskingWorkflowService
 
 
 logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+EVENTS_PATH = PROJECT_ROOT / "data" / "conjunction_events.json"
 mimetypes.add_type("font/woff2", ".woff2")
 
 
@@ -407,6 +419,9 @@ class SanjayaService:
         min_refresh_seconds: int = MIN_CELESTRAK_UPDATE_SECONDS,
         default_groups: tuple[str, ...] = DEFAULT_GROUPS,
         celestrak_session: Any | None = None,
+        live_db_path: Path | None = None,
+        live_providers: dict[str, Any] | None = None,
+        enable_scheduler: bool = False,
     ) -> None:
         self.catalogue_path = catalogue_path
         self.metadata_path = metadata_path
@@ -430,13 +445,73 @@ class SanjayaService:
         self._cached_positions_time: datetime | None = None
         self._retasking_service: RetaskingWorkflowService | None = None
 
-        self.reload_from_disk()
+        resolved_db_path = (
+            Path(live_db_path)
+            if live_db_path is not None
+            else (Path(self.catalogue_path).parent / "sanjaya_live_catalogue.db")
+        )
+        providers_map = live_providers
+        if providers_map is None:
+            providers_map = {
+                "celestrak": CelesTrakProviderAdapter(
+                    session=celestrak_session,
+                    min_interval_seconds=self.min_refresh_seconds,
+                ),
+                "space-track": SpaceTrackProviderAdapter(client=self.spacetrack),
+            }
+        self.live_ingestion = LiveIngestionService(
+            db_path=resolved_db_path,
+            catalogue_path=self.catalogue_path,
+            metadata_path=self.metadata_path,
+            providers=providers_map,
+            groups=self.default_groups,
+            sync_json=True,
+            on_commit=lambda info: self._reload_from_canonical_store(
+                last_attempt_utc=info.get("completed_utc")
+            ),
+        )
+        self._reload_from_canonical_store()
+        if enable_scheduler:
+            self.live_ingestion.start_scheduler()
 
-    def reload_from_disk(self) -> None:
+    def stop(self) -> None:
+        """Gracefully stop background live-ingestion scheduler."""
+        self.live_ingestion.stop_scheduler()
+
+    def _reload_from_canonical_store(self, *, last_attempt_utc: str | None = None) -> None:
+        """Reload active catalogue records from the canonical SQLite store (JSON fallback only if DB is empty)."""
         with self._lock:
-            records, meta = load_cached_catalogue(self.catalogue_path, self.metadata_path)
-            self.catalogue = records
-            self.metadata = meta or {}
+            disk_records, disk_meta = load_cached_catalogue(self.catalogue_path, self.metadata_path)
+            db_records = self.live_ingestion.store.get_active_records()
+            if db_records:
+                self.catalogue = db_records
+                earliest, latest = epoch_range(db_records)
+                fetch_times = [str(r.get("FETCHED_AT")) for r in db_records if r.get("FETCHED_AT")]
+                prov_statuses = self.live_ingestion.store.get_provider_statuses()
+                prov_successes = [
+                    str(ps.get("last_success_at"))
+                    for ps in prov_statuses.values()
+                    if ps.get("last_success_at")
+                ]
+                latest_fetch = (
+                    max(fetch_times + prov_successes)
+                    if (fetch_times or prov_successes)
+                    else (disk_meta or {}).get("timestamp")
+                )
+                merged_meta = dict(disk_meta or {})
+                merged_meta["canonical_store"] = "sqlite"
+                merged_meta["timestamp"] = latest_fetch
+                if last_attempt_utc:
+                    merged_meta["last_refresh_attempt_utc"] = last_attempt_utc
+                else:
+                    merged_meta.setdefault("last_refresh_attempt_utc", latest_fetch)
+                merged_meta["record_count"] = len(db_records)
+                merged_meta["data_epoch_range"] = {"earliest": earliest, "latest": latest}
+                self.metadata = merged_meta
+            else:
+                self.catalogue = disk_records
+                self.metadata = disk_meta or {}
+
             if self.events_path.exists():
                 try:
                     loaded_events = json.loads(self.events_path.read_text(encoding="utf-8"))
@@ -445,6 +520,9 @@ class SanjayaService:
                 except Exception as exc:
                     logger.warning("Failed to read conjunction events %s: %s", self.events_path, exc)
             self._rebuild_satrec_cache()
+
+    def reload_from_disk(self) -> None:
+        self._reload_from_canonical_store()
 
     def _rebuild_satrec_cache(self) -> None:
         cache: dict[int, Satrec] = {}
@@ -475,6 +553,13 @@ class SanjayaService:
             results: list[dict[str, Any]] = []
             failed_count = 0
 
+            prov_statuses = self.live_ingestion.store.get_provider_statuses()
+            failed_norads = {
+                int(f["norad_cat_id"])
+                for f in self.live_ingestion.store.get_recent_validation_failures(25)
+                if f.get("norad_cat_id") is not None
+            }
+
             for record in self.catalogue:
                 norad_id = int(record["NORAD_CAT_ID"])
                 satrec = self._satrec_cache.get(norad_id)
@@ -489,6 +574,13 @@ class SanjayaService:
                     "object_name": str(record["OBJECT_NAME"]),
                     "norad_cat_id": norad_id,
                     "object_id": str(record["OBJECT_ID"]),
+                    "provenance": self.live_ingestion.build_downstream_provenance_from_record(
+                        norad_id,
+                        record,
+                        now=now,
+                        provider_statuses=prov_statuses,
+                        failed_norads=failed_norads,
+                    ),
                     "propagations": {
                         "epoch": {"timestamp": record["EPOCH"]},
                         "current_utc": {
@@ -612,8 +704,11 @@ class SanjayaService:
             )
             next_allowed_iso = _utc_iso(next_dt)
 
+        live_status = self.live_ingestion.get_status_payload(now=now)
+        strict_summary = live_status.get("summary") or {}
         return {
             "freshness_state": state,
+            "canonical_store": "sqlite",
             "prediction_notice": "SGP4 predicted positions from OMM elements — not live sensor observations",
             "last_provider_retrieval_utc": retrieval_iso,
             "retrieval_age_hours": round(retrieval_age_hours, 3) if retrieval_age_hours is not None else None,
@@ -628,6 +723,8 @@ class SanjayaService:
             "last_conjunction_screening_utc": self.events_data.get("metadata", {}).get("generation_timestamp"),
             "record_count": len(self.catalogue),
             "object_freshness_counts": self.compute_object_freshness_counts(now),
+            "strict_precision_counts": strict_summary.get("counts"),
+            "freshness_policy": live_status.get("freshness_policy"),
             "sources": {
                 "celestrak": {
                     "min_update_interval_seconds": self.min_refresh_seconds,
@@ -644,80 +741,133 @@ class SanjayaService:
         session: Any | None = None,
         now_utc: datetime | None = None,
         run_screening: bool = True,
+        force: bool = False,
+        trigger_source: str = "manual",
     ) -> dict[str, Any]:
         now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
         target_groups = tuple(groups) if groups is not None else self.default_groups
-        target_session = session if session is not None else self.celestrak_session
-        with self._lock:
-            cached_copy = list(self.catalogue)
-            prev_meta = dict(self.metadata) if self.metadata else None
 
-        records, new_meta = fetch_catalogue(
-            groups=target_groups,
-            session=target_session,
-            fmt="csv",
-            cached_records=cached_copy,
-            previous_metadata=prev_meta,
-            min_interval_seconds=self.min_refresh_seconds,
-            enforce_policy=True,
-            now_utc=now,
-        )
+        if fetch_catalogue is not _DEFAULT_FETCH_CATALOGUE:
+            with self._lock:
+                cached_copy = list(self.catalogue)
+                prev_meta = dict(self.metadata) if self.metadata else None
+            records, new_meta = fetch_catalogue(
+                groups=target_groups,
+                session=session,
+                fmt="csv",
+                cached_records=cached_copy,
+                previous_metadata=prev_meta,
+                min_interval_seconds=self.min_refresh_seconds,
+                enforce_policy=True,
+                now_utc=now,
+            )
+            elements_updated = bool(new_meta.get("refreshed_from_network")) and bool(records)
+            with self._lock:
+                if records:
+                    self.catalogue = records
+                    self.metadata = new_meta
+                    if elements_updated:
+                        save_catalogue(records, new_meta, self.catalogue_path, self.metadata_path)
+                        self._rebuild_satrec_cache()
+                if elements_updated and run_screening:
+                    from backend.screening.conjunction import save_output, screen_full_catalogue
 
-        used_spacetrack = False
-        # Optional secondary fallback to Space-Track only when CelesTrak refreshed nothing and credentials exist
-        if not new_meta.get("refreshed_from_network") and self.spacetrack.is_configured():
-            st_records, st_status = self.spacetrack.fetch_gp_omm(now_utc=now)
-            new_meta["space_track_status"] = st_status
-            if st_records:
-                merged, _ = merge_records([("space-track", st_records), ("cached", cached_copy)])
-                records = merged
-                used_spacetrack = True
-                new_meta["refreshed_from_network"] = True
-                new_meta["timestamp"] = _utc_iso(now)
-
-        refreshed = bool(new_meta.get("refreshed_from_network")) or used_spacetrack
-
-        with self._lock:
-            if records:
-                self.catalogue = records
-                self.metadata = new_meta
-                if refreshed:
-                    save_catalogue(records, new_meta, self.catalogue_path, self.metadata_path)
-                    self._rebuild_satrec_cache()
-                else:
-                    # Persist only updated attempt metadata without touching valid catalogue if needed
-                    self.metadata_path.parent.mkdir(parents=True, exist_ok=True)
-                    self.metadata_path.write_text(
-                        json.dumps(new_meta, indent=2, ensure_ascii=False) + "\n",
-                        encoding="utf-8",
-                    )
-
-            if refreshed and run_screening:
-                try:
                     screened = screen_full_catalogue(self.catalogue, start_utc=now)
                     self.events_data = screened
                     save_output(screened, self.events_path)
-                except Exception as exc:
-                    logger.warning("Post-refresh conjunction screening failed (preserved prior events): %s", exc)
+            positions = self.propagate_current_positions(now)
+            freshness = self.compute_freshness(now)
+            return {
+                "refreshed": elements_updated,
+                "elements_updated": elements_updated,
+                "http_fetch_succeeded": True,
+                "status": "SUCCEEDED" if elements_updated else "SUCCEEDED_NOT_MODIFIED",
+                "reason": "Updated orbital elements via fetch_catalogue",
+                "positions": positions,
+                "freshness": freshness,
+                "metadata": new_meta,
+            }
+
+        ct_adapter = self.live_ingestion.providers.get("celestrak")
+        prev_sess = getattr(ct_adapter, "session", None)
+        prev_enforce = self.live_ingestion.enforce_provider_intervals
+        prev_cd = self.live_ingestion.manual_cooldown_seconds
+        try:
+            if session is not None and ct_adapter is not None and hasattr(ct_adapter, "session"):
+                ct_adapter.session = session
+            live_res = self.live_ingestion.refresh_catalogue(
+                groups=target_groups,
+                trigger_source=trigger_source,
+                now=now,
+                force=force,
+                bypass_cooldown=True,
+            )
+        finally:
+            if session is not None and ct_adapter is not None and hasattr(ct_adapter, "session"):
+                ct_adapter.session = prev_sess
+            self.live_ingestion.enforce_provider_intervals = prev_enforce
+            self.live_ingestion.manual_cooldown_seconds = prev_cd
+
+        elements_updated = int(live_res.get("updated_count", 0)) > 0
+        http_succeeded = live_res.get("status") in ("SUCCEEDED", "PARTIAL_SUCCESS", "SUCCEEDED_NOT_MODIFIED")
+        refreshed = bool(elements_updated)
+
+        if elements_updated:
+            self._reload_from_canonical_store(last_attempt_utc=live_res.get("completed_utc"))
+            if run_screening:
+                from backend.screening.conjunction import save_output, screen_full_catalogue
+
+                with self._lock:
+                    try:
+                        screened = screen_full_catalogue(self.catalogue, start_utc=now)
+                        self.events_data = screened
+                        save_output(screened, self.events_path)
+                    except Exception as exc:
+                        logger.warning("Post-refresh conjunction screening failed (preserved prior events): %s", exc)
+        else:
+            with self._lock:
+                self.metadata["last_refresh_attempt_utc"] = _utc_iso(now)
 
         positions = self.propagate_current_positions(now)
-
         freshness = self.compute_freshness(now)
+
+        prov_notes = live_res.get("providers") or {}
+        ct_groups = (prov_notes.get("celestrak") or {}).get("groups") or []
         skipped_reasons = [
-            f"{s.get('group')}: {s.get('skip_reason')}"
-            for s in new_meta.get("group_statuses", [])
-            if s.get("skipped") and s.get("skip_reason")
+            f"{g.get('group')}: {g.get('reason')}"
+            for g in ct_groups
+            if g.get("status") == "SKIPPED" and g.get("reason")
         ]
-        reason = (
-            "Refreshed from live provider"
-            if refreshed
-            else ("; ".join(skipped_reasons) if skipped_reasons else "Preserved cached catalogue")
+        reason = live_res.get("reason") or (
+            "Updated orbital elements from live provider"
+            if elements_updated
+            else (
+                "; ".join(skipped_reasons)
+                if skipped_reasons
+                else (
+                    "HTTP fetch succeeded but no orbital elements changed (LKG preserved)"
+                    if http_succeeded
+                    else "Provider refresh failed (preserved last-known-good records)"
+                )
+            )
         )
         return {
             "refreshed": refreshed,
+            "elements_updated": elements_updated,
+            "http_fetch_succeeded": http_succeeded,
+            "job_id": live_res.get("job_id"),
+            "status": live_res.get("status"),
+            "received_count": live_res.get("fetched_count", 0),
+            "fetched_count": live_res.get("fetched_count", 0),
+            "valid_count": live_res.get("valid_count", 0),
+            "invalid_count": live_res.get("invalid_count", 0),
+            "updated_count": live_res.get("updated_count", 0),
+            "preserved_count": live_res.get("preserved_count", len(self.catalogue)),
+            "latest_fetch_at": freshness.get("last_provider_retrieval_utc"),
+            "newest_epoch": (freshness.get("orbital_element_epoch") or {}).get("latest"),
             "reason": reason,
             "freshness": freshness,
-            "metadata": new_meta,
+            "metadata": dict(self.metadata),
             "propagated_count": positions["metadata"]["successful_count"] if positions else len(self.catalogue),
         }
 
@@ -751,6 +901,7 @@ class SanjayaService:
             propagated_count = self.last_successful_propagation_count
             conjunction_count = len(self.events_data.get("events") or [])
         freshness_state = freshness["freshness_state"]
+        sched = self.live_ingestion.get_scheduler_status(now=now)
         status = (
             "degraded"
             if freshness_state == "SOURCE UNAVAILABLE" or catalogue_count == 0
@@ -763,6 +914,9 @@ class SanjayaService:
             "catalogue_count": catalogue_count,
             "propagated_count": propagated_count,
             "conjunction_count": conjunction_count,
+            "scheduler_enabled": sched["scheduler_enabled"],
+            "scheduler_running": sched["scheduler_running"],
+            "scheduler": sched,
             "scope": "single_pair",
             "collision_probability_valid": False,
             "autonomous_collision_avoidance": False,
@@ -807,15 +961,21 @@ class SanjayaService:
                 "orbital_elements": "PUBLIC",
                 "trajectory": "PREDICTED",
             },
+            "element_provenance": self.live_ingestion.get_downstream_provenance(norad_id, now=now),
             "record": matched_record,
             "orbital_element_epoch": matched_record.get("EPOCH"),
             "propagated_state": propagated_state,
         }
 
-    def get_retasking_service(self) -> RetaskingWorkflowService:
+    def get_retasking_service(self) -> "RetaskingWorkflowService":
         with self._lock:
             if self._retasking_service is None:
-                self._retasking_service = RetaskingWorkflowService(catalogue=list(self.catalogue))
+                from backend.retasking import RetaskingWorkflowService
+
+                self._retasking_service = RetaskingWorkflowService(
+                    catalogue=list(self.catalogue),
+                    element_provenance_resolver=lambda nid: self.live_ingestion.get_downstream_provenance(nid),
+                )
             return self._retasking_service
 
 
@@ -907,6 +1067,156 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
 
             if path == "/api/health":
                 self._send_json(service.get_health_payload())
+                return
+
+            if path == "/api/catalogue/status":
+                self._send_json(service.live_ingestion.get_status_payload())
+                return
+
+            if path == "/api/catalogue/health":
+                self._send_json(service.live_ingestion.get_health_payload())
+                return
+
+            if path == "/api/catalogue/freshness":
+                payload = service.live_ingestion.get_status_payload()
+                self._send_json({
+                    "server_utc": payload["server_utc"],
+                    "summary": payload["summary"],
+                    "providers": payload["providers"],
+                    "notice": payload["notice"],
+                })
+                return
+
+            if path.startswith("/api/catalogue/freshness/"):
+                raw_id = path[len("/api/catalogue/freshness/"):].strip("/")
+                try:
+                    norad_id = _parse_strict_pos_int(raw_id, "norad_id", min_value=1)
+                    params = parse_qs(parsed.query, keep_blank_values=True)
+                    max_fh = None
+                    if "max_freshness_hours" in params:
+                        raw_max = params["max_freshness_hours"][0]
+                        max_fh = float(raw_max)
+                        if max_fh <= 0 or not math.isfinite(max_fh):
+                            raise ValueError("max_freshness_hours must be positive finite number")
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json(
+                    service.live_ingestion.get_downstream_provenance(
+                        norad_id,
+                        max_freshness_hours=max_fh,
+                    )
+                )
+                return
+
+            if path == "/api/catalogue/satellites":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    freshness_f = params.get("freshness", [""])[0] or None
+                    provider_f = params.get("provider", [""])[0] or None
+                    group_f = params.get("group", [""])[0] or None
+                    query_f = params.get("q", params.get("query", [""]))[0] or None
+                    sort_by = params.get("sort_by", ["epoch_age"])[0]
+                    if sort_by not in ("epoch_age", "fetched_at", "norad", "name"):
+                        raise ValueError(f"Unsupported sort_by: {sort_by!r}")
+                    sort_dir = params.get("sort_dir", ["desc"])[0]
+                    if sort_dir not in ("asc", "desc"):
+                        raise ValueError(f"Unsupported sort_dir: {sort_dir!r}")
+                    limit = _parse_strict_pos_int(params.get("limit", ["100"])[0], "limit", min_value=1, max_value=500)
+                    offset = _parse_strict_int(params.get("offset", ["0"])[0], "offset")
+                    if offset < 0:
+                        raise ValueError("offset must be >= 0")
+                    self._send_json(
+                        service.live_ingestion.get_satellites_list(
+                            freshness=freshness_f,
+                            provider=provider_f,
+                            group=group_f,
+                            query=query_f,
+                            sort_by=sort_by,
+                            sort_dir=sort_dir,
+                            limit=limit,
+                            offset=offset,
+                        )
+                    )
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path.startswith("/api/catalogue/satellites/"):
+                tail = path[len("/api/catalogue/satellites/"):].strip("/")
+                parts = tail.split("/") if tail else []
+                try:
+                    if len(parts) == 1:
+                        norad_id = _parse_strict_pos_int(parts[0], "norad_id", min_value=1)
+                        sat = service.live_ingestion.store.get_satellite(norad_id)
+                        if sat is None:
+                            self._send_json({"error": f"Satellite {norad_id} not found in live store"}, HTTPStatus.NOT_FOUND)
+                            return
+                        fresh_info = service.live_ingestion.get_satellite_freshness(norad_id)
+                        history = service.live_ingestion.store.get_satellite_history(norad_id, limit=25)
+                        self._send_json({
+                            "norad_cat_id": norad_id,
+                            "freshness": fresh_info,
+                            "record": sat,
+                            "history": history,
+                            "provenance": service.live_ingestion.get_downstream_provenance(norad_id),
+                        })
+                        return
+                    if len(parts) == 2 and parts[1] == "history":
+                        norad_id = _parse_strict_pos_int(parts[0], "norad_id", min_value=1)
+                        history = service.live_ingestion.store.get_satellite_history(norad_id, limit=50)
+                        self._send_json({
+                            "norad_cat_id": norad_id,
+                            "count": len(history),
+                            "history": history,
+                        })
+                        return
+                    raise ValueError(f"Unsupported satellite route: {path!r}")
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/catalogue/providers":
+                statuses = list(service.live_ingestion.store.get_provider_statuses().values())
+                self._send_json({"providers": statuses})
+                return
+
+            if path.startswith("/api/catalogue/providers/"):
+                pid = path[len("/api/catalogue/providers/"):].strip("/")
+                statuses = service.live_ingestion.store.get_provider_statuses()
+                if pid not in statuses:
+                    self._send_json({"error": f"Unknown provider: {pid!r}"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json({"provider": statuses[pid]})
+                return
+
+            if path == "/api/catalogue/jobs":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    limit = _parse_strict_pos_int(params.get("limit", ["30"])[0], "limit", min_value=1, max_value=200)
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                self._send_json({
+                    "active_jobs": dict(service.live_ingestion._active_jobs),
+                    "jobs": service.live_ingestion.store.get_jobs(limit=limit),
+                })
+                return
+
+            if path == "/api/catalogue/diagnostics":
+                self._send_json({
+                    "status": service.live_ingestion.get_status_payload(),
+                    "validation_failures": service.live_ingestion.store.get_recent_validation_failures(limit=50),
+                    "reconciliations": service.live_ingestion.store.get_recent_reconciliations(limit=50),
+                })
+                return
+
+            if path == "/api/catalogue/scheduler":
+                self._send_json(service.live_ingestion.get_scheduler_status())
+                return
+
+            if path == "/api/catalogue/benchmark":
+                self._send_json(run_live_ingestion_benchmark())
                 return
 
             if path.startswith("/api/objects/"):
@@ -1020,6 +1330,188 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
 
+            if path == "/api/retasking/sensors":
+                params = parse_qs(parsed.query, keep_blank_values=True)
+                try:
+                    target_object = params["target_object"][0] if "target_object" in params else "object_b"
+                    optical_station_mode = (
+                        params["optical_station_mode"][0] if "optical_station_mode" in params else "terminator"
+                    )
+                    self._send_json(
+                        service.get_retasking_service().get_sensor_suite_status(
+                            target_object=target_object,
+                            optical_station_mode=optical_station_mode,
+                        )
+                    )
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/fusion":
+                try:
+                    self._send_json(service.get_retasking_service().run_multisensor_fusion())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/status":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_status())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/config":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_config())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/opportunities":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_opportunities())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/priorities":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_priorities())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/schedule":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_schedule())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/diagnostics":
+                try:
+                    self._send_json(service.get_retasking_service().get_planner_diagnostics())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/tracking/tracks":
+                try:
+                    self._send_json(service.get_retasking_service().get_tracking_tracks())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path.startswith("/api/tracking/tracks/"):
+                track_id = path[len("/api/tracking/tracks/"):].strip("/")
+                if not track_id:
+                    self._send_json({"error": "Missing track_id"}, HTTPStatus.BAD_REQUEST)
+                    return
+                try:
+                    detail = service.get_retasking_service().get_tracking_track_detail(track_id)
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                if detail is None:
+                    self._send_json({"error": f"Unknown track_id: {track_id}"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json(detail)
+                return
+
+            if path == "/api/tracking/observations":
+                try:
+                    self._send_json(service.get_retasking_service().get_tracking_observations())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/tracking/associations":
+                try:
+                    self._send_json(service.get_retasking_service().get_tracking_associations())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/tracking/metrics":
+                try:
+                    self._send_json(service.get_retasking_service().get_tracking_metrics())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ukf/config":
+                try:
+                    self._send_json(service.get_retasking_service().get_ukf_config())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ukf/compare":
+                try:
+                    self._send_json(service.get_retasking_service().get_ukf_diagnostics())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ukf/diagnostics":
+                try:
+                    self._send_json(service.get_retasking_service().get_ukf_diagnostics())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/anomalies":
+                try:
+                    self._send_json(service.get_retasking_service().get_anomalies_overview())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/anomalies/config":
+                try:
+                    self._send_json(service.get_retasking_service().get_anomaly_config())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/anomalies/benchmark":
+                try:
+                    self._send_json(service.get_retasking_service().get_anomaly_benchmark())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ml-correction/status":
+                try:
+                    self._send_json(service.get_retasking_service().get_ml_correction_status())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ml-correction/evaluate":
+                try:
+                    self._send_json(service.get_retasking_service().evaluate_ml_corrector())
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path.startswith("/api/anomalies/"):
+                track_id = path[len("/api/anomalies/"):].strip("/")
+                if not track_id or "/" in track_id:
+                    self._send_json({"error": f"Invalid anomaly track_id: {track_id!r}"}, HTTPStatus.BAD_REQUEST)
+                    return
+                try:
+                    detail = service.get_retasking_service().get_track_anomalies(track_id)
+                except (ValueError, KeyError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                if detail is None:
+                    self._send_json({"error": f"Unknown anomaly track_id: {track_id}"}, HTTPStatus.NOT_FOUND)
+                    return
+                self._send_json(detail)
+                return
+
             if path == "/api/retasking/activity-log":
                 params = parse_qs(parsed.query, keep_blank_values=True)
                 fmt = (params["format"][0] if "format" in params else "json").strip().lower()
@@ -1065,6 +1557,127 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
             path = parsed.path
+            if path == "/api/catalogue/refresh":
+                try:
+                    body = self._read_json_body()
+                    unknown = set(body.keys()) - {"groups", "norad_ids", "force", "async"}
+                    if unknown:
+                        raise ValueError(f"Unsupported catalogue refresh parameters: {sorted(unknown)}")
+                    raw_groups = body.get("groups")
+                    groups_tup = None
+                    if raw_groups is not None:
+                        if not isinstance(raw_groups, list) or not all(isinstance(g, str) and g.strip() for g in raw_groups):
+                            raise ValueError("groups must be a list of non-empty strings")
+                        groups_tup = tuple(g.strip() for g in raw_groups)
+                    raw_ids = body.get("norad_ids")
+                    ids_list = None
+                    if raw_ids is not None:
+                        if not isinstance(raw_ids, list) or not raw_ids:
+                            raise ValueError("norad_ids must be a non-empty list of positive integers")
+                        ids_list = [_parse_strict_pos_int(x, "norad_ids[]", min_value=1) for x in raw_ids]
+                    force_flag = bool(body.get("force", False))
+                    if "force" in body and not isinstance(body["force"], bool):
+                        raise ValueError("force must be a boolean")
+                    async_flag = bool(body.get("async", False))
+                    if "async" in body and not isinstance(body["async"], bool):
+                        raise ValueError("async must be a boolean")
+
+                    if async_flag:
+                        res = service.live_ingestion.refresh_async(
+                            groups=groups_tup,
+                            norad_ids=ids_list,
+                            trigger_source="manual",
+                            force=force_flag,
+                        )
+                        self._send_json(res, HTTPStatus.ACCEPTED if res.get("status") == "ACCEPTED_ASYNC" else HTTPStatus.OK)
+                        return
+
+                    if ids_list is not None:
+                        res = service.live_ingestion.refresh_satellites(
+                            ids_list,
+                            trigger_source="manual",
+                            force=force_flag,
+                        )
+                    else:
+                        res = service.live_ingestion.refresh_catalogue(
+                            groups=groups_tup,
+                            trigger_source="manual",
+                            force=force_flag,
+                        )
+                    if res.get("status") == "SKIPPED_LOCKED" and "cooldown" in str(res.get("reason", "")).lower():
+                        self._send_json(res, HTTPStatus.TOO_MANY_REQUESTS)
+                        return
+                    if res.get("status") == "SKIPPED_LOCKED":
+                        self._send_json(res, HTTPStatus.CONFLICT)
+                        return
+                    if res.get("updated_count", 0) > 0:
+                        service.reload_from_disk()
+                    self._send_json(res)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path.startswith("/api/catalogue/refresh/"):
+                raw_id = path[len("/api/catalogue/refresh/"):].strip("/")
+                try:
+                    norad_id = _parse_strict_pos_int(raw_id, "norad_id", min_value=1)
+                    body = self._read_json_body()
+                    unknown = set(body.keys()) - {"force"}
+                    if unknown:
+                        raise ValueError(f"Unsupported parameters: {sorted(unknown)}")
+                    force_flag = bool(body.get("force", False))
+                    if "force" in body and not isinstance(body["force"], bool):
+                        raise ValueError("force must be a boolean")
+                    res = service.live_ingestion.refresh_satellites(
+                        [norad_id],
+                        trigger_source="manual",
+                        force=force_flag,
+                    )
+                    if res.get("status") == "SKIPPED_LOCKED" and "cooldown" in str(res.get("reason", "")).lower():
+                        self._send_json(res, HTTPStatus.TOO_MANY_REQUESTS)
+                        return
+                    if res.get("updated_count", 0) > 0:
+                        service.reload_from_disk()
+                    self._send_json(res)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/catalogue/refresh-group":
+                try:
+                    body = self._read_json_body()
+                    unknown = set(body.keys()) - {"group", "force"}
+                    if unknown:
+                        raise ValueError(f"Unsupported parameters: {sorted(unknown)}")
+                    grp = body.get("group")
+                    if not isinstance(grp, str) or not grp.strip() or any(ch.isspace() for ch in grp):
+                        raise ValueError("group must be a single non-empty group token")
+                    force_flag = bool(body.get("force", False))
+                    if "force" in body and not isinstance(body["force"], bool):
+                        raise ValueError("force must be a boolean")
+                    res = service.live_ingestion.refresh_catalogue(
+                        groups=(grp.strip(),),
+                        trigger_source="manual",
+                        force=force_flag,
+                    )
+                    if res.get("status") == "SKIPPED_LOCKED" and "cooldown" in str(res.get("reason", "")).lower():
+                        self._send_json(res, HTTPStatus.TOO_MANY_REQUESTS)
+                        return
+                    if res.get("updated_count", 0) > 0:
+                        service.reload_from_disk()
+                    self._send_json(res)
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/catalogue/benchmark":
+                try:
+                    _ = self._read_json_body()
+                    self._send_json(run_live_ingestion_benchmark())
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
             if path == "/api/refresh":
                 try:
                     body = self._read_json_body()
@@ -1148,6 +1761,265 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                     self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
                 return
 
+            if path == "/api/retasking/fusion":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "target_object",
+                        "optical_station_mode",
+                        "enable_optical",
+                        "enable_radar",
+                        "enable_lidar",
+                        "optical_mode",
+                        "radar_mode",
+                        "optical_sigma_arcsec",
+                        "radar_range_sigma_km",
+                        "radar_range_rate_sigma_km_s",
+                        "enable_chi2_gating",
+                        "seed",
+                        "sample_initial_error",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported fusion parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().run_multisensor_fusion(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/tracking/run":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "strategy",
+                        "ambiguity_policy",
+                        "estimator_type",
+                        "ukf_alpha",
+                        "ukf_beta",
+                        "ukf_kappa",
+                        "gate_alpha",
+                        "include_outliers",
+                        "sensor_outage_mode",
+                        "missed_detection_prob",
+                        "noise_scale",
+                        "seed",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported tracking parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().run_multi_target_tracking(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ukf/config":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {"alpha", "beta", "kappa", "allow_psd_repair"}
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported UKF config parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().set_ukf_config(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ukf/compare":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "scenario_mode",
+                        "target_object",
+                        "n_trials",
+                        "seeds",
+                        "seed_base",
+                        "ukf_alpha",
+                        "ukf_beta",
+                        "ukf_kappa",
+                        "allow_psd_repair",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported UKF comparison parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().run_ekf_vs_ukf_comparison(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/anomalies/config":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "cusum_k",
+                        "cusum_h",
+                        "cusum_scale_k",
+                        "cusum_scale_h",
+                        "cusum_huber_clip",
+                        "glr_window_size",
+                        "glr_min_post_change",
+                        "glr_threshold",
+                        "min_baseline_samples",
+                        "nis_outlier_alpha",
+                        "persistent_min_count",
+                        "recovery_clean_epochs",
+                        "sensor_corroboration_window_seconds",
+                        "sensor_baselines",
+                        "enabled_detectors",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported anomaly config parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().set_anomaly_config(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/anomalies/run":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "scenario_mode",
+                        "estimator_type",
+                        "target_object",
+                        "seed",
+                        "n_trials",
+                        "run_full_benchmark",
+                        "scenarios",
+                        "cusum_k",
+                        "cusum_h",
+                        "glr_window_size",
+                        "glr_threshold",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported anomaly run parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().run_anomaly_detection_scenario(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ml-correction/train":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "ridge_alpha",
+                        "ensemble_size",
+                        "ood_hard_multiplier",
+                        "epistemic_ratio_cap",
+                        "seed",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported ML training parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().train_ml_corrector(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ml-correction/predict":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {"norad_id", "dt_seconds"}
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported ML prediction parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().predict_ml_orbit_correction(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/ml-correction/benchmark":
+                try:
+                    body = self._read_json_body()
+                    if body:
+                        raise ValueError(f"Unsupported ML benchmark parameters: {sorted(body.keys())}")
+                    self._send_json(service.get_retasking_service().evaluate_ml_corrector())
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/config":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "mode",
+                        "optimizer_method",
+                        "planning_horizon_seconds",
+                        "slot_step_seconds",
+                        "global_max_observations",
+                        "estimator_mode",
+                        "min_eig_nats",
+                        "retask_switch_penalty",
+                        "sensor_availability",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported planner config parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().set_planner_config(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/plan":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "mode",
+                        "optimizer_method",
+                        "global_max_observations",
+                        "estimator_mode",
+                        "reset_locked",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported plan parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().plan_phase5_retasking(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/replan":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {
+                        "reason",
+                        "anomaly_track_b",
+                        "disable_sensor_id",
+                        "complete_first_pending",
+                        "mode",
+                    }
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported replan parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().replan_phase5_retasking(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
+            if path == "/api/retasking/evaluate":
+                try:
+                    body = self._read_json_body()
+                    allowed_keys = {"n_trials", "seed_base", "global_max_observations"}
+                    unknown = set(body.keys()) - allowed_keys
+                    if unknown:
+                        raise ValueError(f"Unsupported planner evaluate parameters: {sorted(unknown)}")
+                    kwargs = {k: body[k] for k in allowed_keys if k in body}
+                    self._send_json(service.get_retasking_service().evaluate_planner_strategies(**kwargs))
+                except (ValueError, KeyError, TypeError) as exc:
+                    self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
 
     return SanjayaHTTPHandler
@@ -1160,14 +2032,17 @@ def create_server(
 ) -> ThreadingHTTPServer:
     svc = service or SanjayaService()
     handler_cls = make_handler(svc)
-    return ThreadingHTTPServer((host, port), handler_cls)
+    server = ThreadingHTTPServer((host, port), handler_cls)
+    server.service = svc  # type: ignore[attr-defined]
+    return server
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="[%(asctime)s] %(levelname)s %(message)s")
     host = os.environ.get("SANJAYA_HOST", "127.0.0.1")
     port = int(os.environ.get("SANJAYA_PORT", "8765"))
-    service = SanjayaService()
+    sched_cfg = SchedulerConfig.from_env()
+    service = SanjayaService(enable_scheduler=sched_cfg.enabled)
     server = create_server(host=host, port=port, service=service)
     print(f"SANJAYA live server listening on http://{host}:{port}/frontend/")
     try:
@@ -1175,6 +2050,7 @@ def main() -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        service.stop()
         server.server_close()
     return 0
 

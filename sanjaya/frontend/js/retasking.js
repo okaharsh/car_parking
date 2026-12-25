@@ -1,14 +1,23 @@
 import {
   RETASKING_PRESETS,
   RISK_CATEGORY_META,
+  UKF_SCENARIO_LABELS,
+  anomalyClassificationTone,
+  buildAnomalyTimelineSvg,
   buildResetPayloadFromInputs,
   buildSelectionExplanation,
   canExecuteObservation,
   describeStationVisibility,
   extractCategoryProbabilities,
+  filterTrackingAssociations,
+  formatMlGateStatus,
+  formatPlannerConstraintBadge,
+  formatTrackingCandidateSummary,
   formatUtcCompact,
   getBenchmarkControlState,
   normalizeComparisonRows,
+  normalizeMultiSensorRows,
+  normalizeUkfComparisonRows,
   riskBandTone,
 } from "./retasking_helpers.js";
 
@@ -71,6 +80,34 @@ export class RetaskingController {
     this.compareError = null;
     this.exportInFlight = false;
     this.exportFeedback = null;
+    this.multiSensorFusion = null;
+    this.multiSensorInFlight = false;
+    this.multiSensorError = null;
+    this.trackingSummary = null;
+    this.trackingAssociations = null;
+    this.trackingMetrics = null;
+    this.selectedTrackId = null;
+    this.selectedTrackDetail = null;
+    this.trackingInFlight = false;
+    this.trackingError = null;
+    this.ukfComparison = null;
+    this.ukfInFlight = false;
+    this.ukfError = null;
+    this.anomalyOverview = null;
+    this.anomalyRun = null;
+    this.anomalyBenchmark = null;
+    this.anomalyTrackHistory = null;
+    this.anomalyInFlight = false;
+    this.anomalyError = null;
+    this.mlStatus = null;
+    this.mlPrediction = null;
+    this.mlEvaluation = null;
+    this.mlInFlight = false;
+    this.mlError = null;
+    this.plannerSchedule = null;
+    this.plannerEvaluation = null;
+    this.plannerInFlight = false;
+    this.plannerError = null;
     this._flashTimer = null;
   }
 
@@ -136,6 +173,17 @@ export class RetaskingController {
     document.querySelector("#rt-view-compare-btn")?.addEventListener("click", () => this._scrollToComparisonPanel(true));
     document.querySelector("#rt-export-json-btn")?.addEventListener("click", () => this.exportActivityLog("json"));
     document.querySelector("#rt-export-csv-btn")?.addEventListener("click", () => this.exportActivityLog("csv"));
+    document.querySelector("#rt-ms-run-btn")?.addEventListener("click", () => this.runMultiSensorFusion());
+    document.querySelector("#rt-trk-run-btn")?.addEventListener("click", () => this.runMultiTargetTracking());
+    document.querySelector("#rt-trk-assoc-filter")?.addEventListener("change", () => this._renderTrackingPanel());
+    document.querySelector("#rt-ukf-run-btn")?.addEventListener("click", () => this.runUkfComparison());
+    document.querySelector("#rt-anom-run-btn")?.addEventListener("click", () => this.runAnomalyScenario());
+    document.querySelector("#rt-anom-bench-btn")?.addEventListener("click", () => this.runAnomalyBenchmarkSuite());
+    document.querySelector("#rt-ml-pred-btn")?.addEventListener("click", () => this.runMlPrediction());
+    document.querySelector("#rt-ml-eval-btn")?.addEventListener("click", () => this.runMlEvaluation());
+    document.querySelector("#rt-plan-run-btn")?.addEventListener("click", () => this.runPhase5Plan());
+    document.querySelector("#rt-plan-replan-btn")?.addEventListener("click", () => this.runPhase5Replan());
+    document.querySelector("#rt-plan-eval-btn")?.addEventListener("click", () => this.runPhase5Evaluate());
   }
 
   async onViewActivated() {
@@ -188,6 +236,12 @@ export class RetaskingController {
       this.initialized = true;
       this._syncFormFromSession(state.session_config, state.active_policy);
       this.render();
+      this.runMultiSensorFusion({ silent: true });
+      this.loadTrackingSnapshot({ silent: true });
+      this.loadUkfDiagnostics({ silent: true });
+      this.loadAnomalyOverview({ silent: true });
+      this.loadMlCorrectionStatus({ silent: true });
+      this.loadPhase5Schedule({ silent: true });
     });
   }
 
@@ -350,6 +404,12 @@ export class RetaskingController {
     this._renderUncertaintyPanel();
     this._renderDecisionPanel();
     this._renderComparisonPanel();
+    this._renderMultiSensorPanel();
+    this._renderTrackingPanel();
+    this._renderUkfPanel();
+    this._renderAnomalyDiagnosticsPanel();
+    this._renderMlCorrectionPanel();
+    this._renderPhase5PlannerPanel();
 
     if (this.state.scenario) {
       this.globe?.highlightObjects([this.state.scenario.norad_a, this.state.scenario.norad_b]);
@@ -396,6 +456,55 @@ export class RetaskingController {
     });
 
     if (resetBtn) resetBtn.disabled = this.inFlight || !this.backendAvailable;
+    const msRunBtn = document.querySelector("#rt-ms-run-btn");
+    if (msRunBtn) {
+      msRunBtn.disabled = this.multiSensorInFlight || !this.backendAvailable;
+      msRunBtn.textContent = this.multiSensorInFlight ? "Fusing Sensors…" : "Run Multi-Sensor Fusion";
+    }
+    const trkRunBtn = document.querySelector("#rt-trk-run-btn");
+    if (trkRunBtn) {
+      trkRunBtn.disabled = this.trackingInFlight || !this.backendAvailable;
+      trkRunBtn.textContent = this.trackingInFlight ? "Tracking…" : "Run Multi-Target Tracking";
+    }
+    const ukfRunBtn = document.querySelector("#rt-ukf-run-btn");
+    if (ukfRunBtn) {
+      ukfRunBtn.disabled = this.ukfInFlight || !this.backendAvailable;
+      ukfRunBtn.textContent = this.ukfInFlight ? "Running EKF vs UKF…" : "Run EKF vs UKF Benchmark";
+    }
+    const anomRunBtn = document.querySelector("#rt-anom-run-btn");
+    if (anomRunBtn) {
+      anomRunBtn.disabled = this.anomalyInFlight || !this.backendAvailable;
+      anomRunBtn.textContent = this.anomalyInFlight ? "Evaluating…" : "Run Anomaly Scenario";
+    }
+    const anomBenchBtn = document.querySelector("#rt-anom-bench-btn");
+    if (anomBenchBtn) {
+      anomBenchBtn.disabled = this.anomalyInFlight || !this.backendAvailable;
+      anomBenchBtn.textContent = this.anomalyInFlight ? "Benchmarking…" : "Run 12-Scenario Benchmark";
+    }
+    const mlPredBtn = document.querySelector("#rt-ml-pred-btn");
+    if (mlPredBtn) {
+      mlPredBtn.disabled = this.mlInFlight || !this.backendAvailable;
+      mlPredBtn.textContent = this.mlInFlight ? "Predicting…" : "Predict & Check Gating";
+    }
+    const mlEvalBtn = document.querySelector("#rt-ml-eval-btn");
+    if (mlEvalBtn) {
+      mlEvalBtn.disabled = this.mlInFlight || !this.backendAvailable;
+      mlEvalBtn.textContent = this.mlInFlight ? "Training & Evaluating…" : "Train & Run Held-Out Eval";
+    }
+    const plRunBtn = document.querySelector("#rt-plan-run-btn");
+    if (plRunBtn) {
+      plRunBtn.disabled = this.plannerInFlight || !this.backendAvailable;
+      plRunBtn.textContent = this.plannerInFlight ? "Planning…" : "Generate Optimal Schedule";
+    }
+    const plRepBtn = document.querySelector("#rt-plan-replan-btn");
+    if (plRepBtn) {
+      plRepBtn.disabled = this.plannerInFlight || !this.backendAvailable;
+    }
+    const plEvBtn = document.querySelector("#rt-plan-eval-btn");
+    if (plEvBtn) {
+      plEvBtn.disabled = this.plannerInFlight || !this.backendAvailable;
+      plEvBtn.textContent = this.plannerInFlight ? "Evaluating 5 Policies…" : "Run 5-Policy Closed-Loop Eval";
+    }
     if (cmp1Btn) {
       cmp1Btn.disabled = bench.disabled;
       cmp1Btn.textContent = bench.trialLabel;
@@ -929,5 +1038,1103 @@ export class RetaskingController {
           </tr>`;
       })
       .join("");
+  }
+
+  async runMultiSensorFusion({ silent = false } = {}) {
+    if (!this.backendAvailable || this.multiSensorInFlight) return null;
+    const target = document.querySelector("#rt-ms-target")?.value || "object_b";
+    const opticalSite = document.querySelector("#rt-ms-optical-site")?.value || "terminator";
+    const enableOptical = document.querySelector("#rt-ms-opt")?.checked ?? true;
+    const enableRadar = document.querySelector("#rt-ms-rad")?.checked ?? true;
+    const enableLidar = document.querySelector("#rt-ms-lid")?.checked ?? true;
+
+    this.multiSensorInFlight = true;
+    if (!silent) this.multiSensorError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const payload = await fetchJsonStrict("/api/retasking/fusion", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target_object: target,
+          optical_station_mode: opticalSite,
+          enable_optical: Boolean(enableOptical),
+          enable_radar: Boolean(enableRadar),
+          enable_lidar: Boolean(enableLidar),
+        }),
+      });
+      this.multiSensorFusion = payload;
+      this.multiSensorError = null;
+      this._renderMultiSensorPanel();
+      return payload;
+    } catch (err) {
+      if (!silent) {
+        this.multiSensorError = err?.message || "Multi-sensor fusion request failed.";
+      }
+      this._renderMultiSensorPanel();
+      return null;
+    } finally {
+      this.multiSensorInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  _renderMultiSensorPanel() {
+    const errEl = document.querySelector("#rt-ms-error");
+    if (errEl) {
+      if (this.multiSensorError) {
+        errEl.hidden = false;
+        errEl.textContent = this.multiSensorError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-ms-badge");
+    const availEl = document.querySelector("#rt-ms-availability");
+    const cmpBody = document.querySelector("#rt-ms-compare-body");
+    const obsBody = document.querySelector("#rt-ms-obs-body");
+    const data = this.multiSensorFusion;
+    if (!data) return;
+
+    if (badge) {
+      const sel = data.selected_fusion;
+      badge.className = sel?.posterior_is_psd ? "rt-chip ok" : "rt-chip cyan";
+      badge.textContent = sel
+        ? `${sel.selected_mode_name} · PSD ${sel.posterior_is_psd ? "OK" : "CHECK"}`
+        : "SIMULATED SUITE";
+    }
+
+    if (availEl && data.sensor_availability) {
+      availEl.innerHTML = Object.values(data.sensor_availability)
+        .map((s) => {
+          const ok = Number(s.observation_count || 0) > 0;
+          const reasons = s.unavailable_reasons && Object.keys(s.unavailable_reasons).length
+            ? " · " + Object.entries(s.unavailable_reasons).map(([k, v]) => `${k}: ${v}`).join(", ")
+            : "";
+          return `<span class="rt-ms-pill ${ok ? "ok" : "warn"}"><strong>${escapeHtml(s.sensor_type?.toUpperCase())}</strong> (${escapeHtml(s.station)}): ${s.observation_count} SIMULATED obs${escapeHtml(reasons)}</span>`;
+        })
+        .join("");
+    }
+
+    if (cmpBody) {
+      const rows = normalizeMultiSensorRows(data);
+      cmpBody.innerHTML = rows
+        .map((r) => {
+          let nisCell = "—";
+          if (r.meanNormalizedNis != null) {
+            const rawPart = r.meanNis != null ? ` · raw ${fmt(r.meanNis, 3)}` : "";
+            const dofPart = r.totalDof > 0 ? ` (${r.totalDof})` : "";
+            nisCell = `<b>${fmt(r.meanNormalizedNis, 3)}</b><small class="rt-muted">${rawPart}${dofPart}</small>`;
+          } else if (r.meanNis != null) {
+            nisCell = fmt(r.meanNis, 3);
+          }
+          return `
+          <tr class="${r.selected ? "active-row" : ""}">
+            <td><b>${escapeHtml(r.mode)}</b>${r.selected ? ' <em class="rt-selected-tag">SELECTED</em>' : ""}</td>
+            <td>${r.updates}</td>
+            <td>${fmt(r.posErrKm, 4)}</td>
+            <td>${fmt(r.velErrKmS, 6)}</td>
+            <td>${fmt(r.posSigKm, 4)}</td>
+            <td>${fmt(r.velSigKmS, 6)}</td>
+            <td>${nisCell}</td>
+            <td><span class="rt-badge ${r.isPsd ? "ok" : "alert"}">${r.isPsd ? "PSD" : "WARN"}</span></td>
+          </tr>`;
+        })
+        .join("");
+    }
+
+    if (obsBody) {
+      const logs = data.selected_fusion?.step_logs || [];
+      if (!logs.length) {
+        obsBody.innerHTML = `<tr><td colspan="6" class="rt-empty-cell">Zero measurements available for selected sensor mask (prior propagation only).</td></tr>`;
+      } else {
+        obsBody.innerHTML = logs
+          .slice(-12)
+          .reverse()
+          .map((item) => `
+            <tr>
+              <td>${escapeHtml(item.sensor_id)}</td>
+              <td>${escapeHtml(item.sensor_type?.toUpperCase())}</td>
+              <td>+${fmt(item.offset_seconds, 0)}s</td>
+              <td>${(item.z_meas || []).map((v) => fmt(v, 4)).join(", ")}</td>
+              <td>${fmt(item.nis, 3)}</td>
+              <td>${fmt(item.prior_pos_rss_km, 3)} → ${fmt(item.posterior_pos_rss_km, 3)} km</td>
+            </tr>`)
+          .join("");
+      }
+    }
+  }
+
+  async loadTrackingSnapshot({ silent = false } = {}) {
+    if (!this.backendAvailable || this.trackingInFlight) return null;
+    try {
+      const [tracksPayload, assocPayload, metricsPayload] = await Promise.all([
+        fetchJsonStrict("/api/tracking/tracks"),
+        fetchJsonStrict("/api/tracking/associations"),
+        fetchJsonStrict("/api/tracking/metrics"),
+      ]);
+      this.trackingSummary = tracksPayload;
+      this.trackingAssociations = assocPayload;
+      this.trackingMetrics = metricsPayload;
+      this.trackingError = null;
+      if (!this.selectedTrackId && tracksPayload?.tracks?.length) {
+        this.selectedTrackId = tracksPayload.tracks[0].track_id;
+      }
+      if (this.selectedTrackId) {
+        await this.selectTrack(this.selectedTrackId, { silent: true });
+      } else {
+        this._renderTrackingPanel();
+      }
+      return tracksPayload;
+    } catch (err) {
+      if (!silent) {
+        this.trackingError = err?.message || "Failed to load tracking state.";
+        this._renderTrackingPanel();
+      }
+      return null;
+    }
+  }
+
+  async runMultiTargetTracking() {
+    if (!this.backendAvailable || this.trackingInFlight) return null;
+    const estimatorType = document.querySelector("#rt-trk-estimator")?.value || "ekf";
+    const strategy = document.querySelector("#rt-trk-strategy")?.value || "global_hungarian";
+    const sensorOutageMode = document.querySelector("#rt-trk-outage")?.value || "none";
+    const missedProb = Number(document.querySelector("#rt-trk-miss")?.value || 0);
+    const includeOutliers = document.querySelector("#rt-trk-outliers")?.checked ?? true;
+    const ukfAlpha = Number(document.querySelector("#rt-ukf-alpha")?.value ?? 0.5);
+    const ukfBeta = Number(document.querySelector("#rt-ukf-beta")?.value ?? 2.0);
+    const ukfKappa = Number(document.querySelector("#rt-ukf-kappa")?.value ?? 0.0);
+
+    this.trackingInFlight = true;
+    this.trackingError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const payloadBody = {
+        estimator_type: estimatorType,
+        strategy,
+        sensor_outage_mode: sensorOutageMode,
+        missed_detection_prob: missedProb,
+        include_outliers: Boolean(includeOutliers),
+      };
+      if (estimatorType === "ukf") {
+        payloadBody.ukf_alpha = Number.isFinite(ukfAlpha) ? ukfAlpha : 0.5;
+        payloadBody.ukf_beta = Number.isFinite(ukfBeta) ? ukfBeta : 2.0;
+        payloadBody.ukf_kappa = Number.isFinite(ukfKappa) ? ukfKappa : 0.0;
+      }
+      const runPayload = await fetchJsonStrict("/api/tracking/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payloadBody),
+      });
+      this.trackingSummary = runPayload.tracks_summary;
+      this.trackingAssociations = runPayload.associations;
+      this.trackingMetrics = {
+        active_metrics: runPayload.metrics,
+        strategy_comparison: runPayload.strategy_comparison,
+      };
+      this.selectedTrackId = runPayload.tracks_summary?.tracks?.[0]?.track_id || null;
+      if (this.selectedTrackId) {
+        await this.selectTrack(this.selectedTrackId, { silent: true });
+      } else {
+        this.selectedTrackDetail = null;
+        this._renderTrackingPanel();
+      }
+      return runPayload;
+    } catch (err) {
+      this.trackingError = err?.message || "Multi-target tracking run failed.";
+      this._renderTrackingPanel();
+      return null;
+    } finally {
+      this.trackingInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  async selectTrack(trackId, { silent = false } = {}) {
+    if (!this.backendAvailable || !trackId) return null;
+    this.selectedTrackId = trackId;
+    try {
+      const payload = await fetchJsonStrict(`/api/tracking/tracks/${encodeURIComponent(trackId)}`);
+      this.selectedTrackDetail = payload?.track || null;
+      this._renderTrackingPanel();
+      try {
+        const anomDetail = await fetchJsonStrict(`/api/anomalies/${encodeURIComponent(trackId)}`);
+        if (anomDetail) {
+          this.anomalyTrackHistory = anomDetail;
+          this._renderAnomalyDiagnosticsPanel();
+        }
+      } catch (_) {
+        // Ignore if track has no anomaly timeline yet
+      }
+      return this.selectedTrackDetail;
+    } catch (err) {
+      if (!silent) {
+        this.trackingError = err?.message || `Failed to load track ${trackId}.`;
+      }
+      this._renderTrackingPanel();
+      return null;
+    }
+  }
+
+  _renderTrackingPanel() {
+    const errEl = document.querySelector("#rt-trk-error");
+    if (errEl) {
+      if (this.trackingError) {
+        errEl.hidden = false;
+        errEl.textContent = this.trackingError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-trk-badge");
+    const overviewEl = document.querySelector("#rt-trk-overview");
+    const metricsEl = document.querySelector("#rt-trk-metrics-strip");
+    const listBody = document.querySelector("#rt-trk-list-body");
+    const detailBox = document.querySelector("#rt-trk-detail-box");
+    const assocBody = document.querySelector("#rt-trk-assoc-body");
+    const sum = this.trackingSummary;
+    if (!sum) return;
+
+    const counts = sum.counts || {};
+    if (badge) {
+      badge.className = "rt-chip cyan";
+      const estTag = String(sum.estimator_type || "ekf").toUpperCase();
+      badge.textContent = `${estTag} · ${String(sum.strategy || "").toUpperCase()} · ${counts.confirmed ?? 0} CONFIRMED`;
+    }
+
+    if (overviewEl) {
+      overviewEl.innerHTML = [
+        `<span class="rt-ms-pill cyan"><strong>ACTIVE</strong> ${counts.active ?? 0}</span>`,
+        `<span class="rt-ms-pill ok"><strong>CONFIRMED</strong> ${counts.confirmed ?? 0}</span>`,
+        `<span class="rt-ms-pill warn"><strong>TENTATIVE</strong> ${counts.tentative ?? 0}</span>`,
+        `<span class="rt-ms-pill"><strong>COASTING</strong> ${counts.coasting ?? 0}</span>`,
+        `<span class="rt-ms-pill alert"><strong>LOST / TERM</strong> ${(counts.lost ?? 0) + (counts.terminated ?? 0)}</span>`,
+      ].join("");
+    }
+
+    const am = this.trackingMetrics?.active_metrics;
+    if (metricsEl && am) {
+      metricsEl.innerHTML = `
+        <div><span>Correct Assoc Rate</span><strong>${fmt((am.correct_association_rate || 0) * 100, 1)}%</strong></div>
+        <div><span>Outlier Rejection</span><strong>${fmt((am.outlier_rejection_rate || 0) * 100, 1)}%</strong></div>
+        <div><span>Initiation Acc / Delay</span><strong>${fmt((am.track_initiation_accuracy || 0) * 100, 0)}% · ${am.mean_confirmation_delay_seconds != null ? `${fmt(am.mean_confirmation_delay_seconds, 0)}s` : "—"}</strong></div>
+        <div><span>Ambiguous Decisions</span><strong>${am.ambiguous_decisions ?? 0} · Frag ${am.track_fragmentation_count ?? 0}</strong></div>
+        <div><span>Identity Switches</span><strong>${am.identity_switch_count ?? 0}</strong></div>
+        <div><span>Mean TCA Est Err</span><strong>${am.mean_pos_error_km != null ? `${fmt(am.mean_pos_error_km, 3)} km` : "—"}</strong></div>`;
+    }
+
+    if (listBody) {
+      const tracks = sum.tracks || [];
+      if (!tracks.length) {
+        listBody.innerHTML = `<tr><td colspan="6" class="rt-empty-cell">No tracks in tracker state.</td></tr>`;
+      } else {
+        listBody.innerHTML = tracks
+          .map((tr) => {
+            const sel = tr.track_id === this.selectedTrackId;
+            const idLabel = tr.norad_id ? `NORAD ${tr.norad_id}` : (tr.catalog_object_id || tr.object_name || "UNCORRELATED");
+            const badgeCls = tr.lifecycle_state === "CONFIRMED" ? "ok" : "alert";
+            return `
+              <tr class="rt-trk-row ${sel ? "active-row" : ""}" data-track-id="${escapeHtml(tr.track_id)}">
+                <td><b>${escapeHtml(tr.track_id)}</b> <span class="rt-badge">${escapeHtml(String(tr.estimator_type || sum.estimator_type || "ekf").toUpperCase())}</span></td>
+                <td><span class="rt-badge ${badgeCls}">${escapeHtml(tr.lifecycle_state)}</span></td>
+                <td>${escapeHtml(idLabel)}</td>
+                <td>${escapeHtml((tr.sensor_history || []).join(" → ") || "NONE")}</td>
+                <td>${tr.accepted_count ?? 0} / ${tr.rejected_count ?? 0}</td>
+                <td>${fmt(tr.pos_rss_sigma_km, 3)} km · ${fmt(tr.vel_rss_sigma_km_s, 5)}</td>
+              </tr>`;
+          })
+          .join("");
+        listBody.querySelectorAll?.(".rt-trk-row").forEach((row) => {
+          row.addEventListener?.("click", () => {
+            const tid = row.dataset?.trackId;
+            if (tid) this.selectTrack(tid);
+          });
+        });
+      }
+    }
+
+    if (detailBox) {
+      const det = this.selectedTrackDetail || sum.tracks?.find((t) => t.track_id === this.selectedTrackId) || null;
+      if (!det) {
+        detailBox.innerHTML = `<div class="rt-empty-msg">Select a track row to inspect state vector and estimation history.</div>`;
+      } else {
+        const timeline = (det.state_history || [])
+          .slice(-6)
+          .reverse()
+          .map((ev) => `<div>${escapeHtml(formatUtcCompact(ev.timestamp_utc))} · <b>${escapeHtml(ev.event)}</b> (${escapeHtml(ev.lifecycle_state)}) · σ=${fmt(ev.pos_rss_sigma_km, 3)} km</div>`)
+          .join("");
+        detailBox.innerHTML = `
+          <div><strong>${escapeHtml(det.track_id)}</strong> · <span class="rt-badge ${det.lifecycle_state === "CONFIRMED" ? "ok" : "alert"}">${escapeHtml(det.lifecycle_state)}</span> · ${escapeHtml(det.initiation_source)}</div>
+          <div>Identity: <b>${escapeHtml(det.norad_id ? `NORAD ${det.norad_id}` : det.object_name || "UNCORRELATED")}</b> · Provenance: ${escapeHtml(det.provenance)}</div>
+          <div>Sensors: <b>${escapeHtml((det.sensor_history || []).join(" → ") || "None")}</b> · Misses: ${det.consecutive_misses ?? 0}</div>
+          <div>Pos TEME (km): ${(det.state_teme || []).slice(0, 3).map((v) => fmt(v, 2)).join(", ")}</div>
+          <div>Vel TEME (km/s): ${(det.state_teme || []).slice(3, 6).map((v) => fmt(v, 4)).join(", ")}</div>
+          <div class="rt-trk-timeline">${timeline || "No timeline events logged."}</div>`;
+      }
+    }
+
+    if (assocBody && this.trackingAssociations) {
+      const filterVal = document.querySelector("#rt-trk-assoc-filter")?.value || "all";
+      const rows = filterTrackingAssociations(this.trackingAssociations.associations || [], filterVal);
+      if (!rows.length) {
+        assocBody.innerHTML = `<tr><td colspan="7" class="rt-empty-cell">No associations match filter "${escapeHtml(filterVal)}".</td></tr>`;
+      } else {
+        assocBody.innerHTML = rows
+          .slice(-20)
+          .reverse()
+          .map((a) => `
+            <tr>
+              <td>${escapeHtml(a.observation_id)}</td>
+              <td>${escapeHtml(String(a.sensor_type || "").toUpperCase())}</td>
+              <td>${escapeHtml(formatUtcCompact(a.timestamp_utc))}</td>
+              <td>${escapeHtml(formatTrackingCandidateSummary(a.candidates_ranked))}</td>
+              <td>${escapeHtml(a.association_mode)}</td>
+              <td>${escapeHtml(a.assigned_track_id || "—")}</td>
+              <td>${escapeHtml(a.rejection_reason || (a.ekf_updated ? "EKF Updated" : "—"))}</td>
+            </tr>`)
+          .join("");
+      }
+    }
+
+    const ambiguousTrackIds = new Set();
+    for (const a of this.trackingAssociations?.associations || []) {
+      if (a.ambiguous && a.assigned_track_id) ambiguousTrackIds.add(a.assigned_track_id);
+    }
+    this.globe?.setTrackingOverlay?.({
+      tracks: sum.tracks || [],
+      selectedTrackId: this.selectedTrackId,
+      ambiguousTrackIds: [...ambiguousTrackIds],
+    });
+  }
+
+  async loadUkfDiagnostics({ silent = false } = {}) {
+    if (!this.backendAvailable || this.ukfInFlight) return null;
+    try {
+      const payload = await fetchJsonStrict("/api/ukf/diagnostics");
+      this.ukfComparison = payload?.latest_comparison || payload;
+      this.ukfError = null;
+      this._renderUkfPanel();
+      return payload;
+    } catch (err) {
+      if (!silent) {
+        this.ukfError = err?.message || "Failed to load UKF diagnostics.";
+        this._renderUkfPanel();
+      }
+      return null;
+    }
+  }
+
+  async runUkfComparison({ silent = false } = {}) {
+    if (!this.backendAvailable || this.ukfInFlight) return null;
+    const scenarioMode = document.querySelector("#rt-ukf-scenario")?.value || "nominal_leo";
+    const targetObject = document.querySelector("#rt-ukf-target")?.value || "object_b";
+    const nTrials = Number(document.querySelector("#rt-ukf-trials")?.value || 3);
+    const alpha = Number(document.querySelector("#rt-ukf-alpha")?.value ?? 0.5);
+    const beta = Number(document.querySelector("#rt-ukf-beta")?.value ?? 2.0);
+    const kappa = Number(document.querySelector("#rt-ukf-kappa")?.value ?? 0.0);
+
+    this.ukfInFlight = true;
+    this.ukfError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const payload = await fetchJsonStrict("/api/ukf/compare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scenario_mode: scenarioMode,
+          target_object: targetObject,
+          n_trials: Number.isFinite(nTrials) ? Math.trunc(nTrials) : 3,
+          ukf_alpha: Number.isFinite(alpha) ? alpha : 0.5,
+          ukf_beta: Number.isFinite(beta) ? beta : 2.0,
+          ukf_kappa: Number.isFinite(kappa) ? kappa : 0.0,
+        }),
+      });
+      this.ukfComparison = payload;
+      this._renderUkfPanel();
+      return payload;
+    } catch (err) {
+      if (!silent) {
+        this.ukfError = err?.message || "EKF vs UKF benchmark failed.";
+        this._renderUkfPanel();
+      }
+      return null;
+    } finally {
+      this.ukfInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  _renderUkfPanel() {
+    const errEl = document.querySelector("#rt-ukf-error");
+    if (errEl) {
+      if (this.ukfError) {
+        errEl.hidden = false;
+        errEl.textContent = this.ukfError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-ukf-badge");
+    const strip = document.querySelector("#rt-ukf-regime-strip");
+    const barsEl = document.querySelector("#rt-ukf-visual-bars");
+    const tbody = document.querySelector("#rt-ukf-cmp-body");
+    const cmp = this.ukfComparison;
+    if (!cmp) return;
+
+    const regimeName = UKF_SCENARIO_LABELS[cmp.scenario_mode] || cmp.scenario_mode || "—";
+    if (badge) {
+      badge.className = "rt-chip cyan";
+      badge.textContent = `${regimeName.toUpperCase()} · ${cmp.n_trials ?? 0} TRIALS · SIMULATED`;
+    }
+
+    const cfg = cmp.ukf_config || {};
+    if (strip) {
+      strip.innerHTML = [
+        `<span class="rt-ms-pill cyan"><strong>REGIME</strong> ${escapeHtml(regimeName)}</span>`,
+        `<span class="rt-ms-pill"><strong>TARGET</strong> NORAD ${escapeHtml(cmp.target_norad_id ?? "—")}</span>`,
+        `<span class="rt-ms-pill"><strong>UT</strong> α=${fmt(cfg.alpha, 2)} · β=${fmt(cfg.beta, 1)} · κ=${fmt(cfg.kappa, 1)}</span>`,
+        `<span class="rt-ms-pill"><strong>ARC</strong> ${fmt(cmp.arc_seconds, 0)} s</span>`,
+      ].join("");
+    }
+
+    const rows = normalizeUkfComparisonRows(cmp);
+    if (barsEl && rows.length) {
+      const maxPos = Math.max(1e-6, ...rows.map((r) => (Number.isFinite(r.posRmseKm) ? r.posRmseKm : 0)));
+      const maxVel = Math.max(1e-9, ...rows.map((r) => (Number.isFinite(r.velRmseKmS) ? r.velRmseKmS : 0)));
+      barsEl.innerHTML = rows
+        .map((r) => {
+          const posPct = Math.min(100, (r.posRmseKm / maxPos) * 100);
+          const velPct = Math.min(100, (r.velRmseKmS / maxVel) * 100);
+          const barCls = r.estimator === "ukf" ? "cyan" : "";
+          return `
+            <div class="rt-ukf-bar-card">
+              <div class="rt-ukf-bar-title"><b>${escapeHtml(r.label)}</b> <span>Cons ${fmt(r.neesConsistencyRate * 100, 0)}%</span></div>
+              <div class="rt-ukf-bar-row"><span>Pos RMSE</span><div class="rt-ukf-bar-track"><div class="rt-ukf-bar-fill ${barCls}" style="width:${posPct.toFixed(1)}%"></div></div><b>${fmt(r.posRmseKm, 3)} km</b></div>
+              <div class="rt-ukf-bar-row"><span>Vel RMSE</span><div class="rt-ukf-bar-track"><div class="rt-ukf-bar-fill ${barCls}" style="width:${velPct.toFixed(1)}%"></div></div><b>${fmt(r.velRmseKmS, 5)} km/s</b></div>
+            </div>`;
+        })
+        .join("");
+    }
+
+    if (tbody) {
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="9" class="rt-empty-cell">No EKF vs UKF comparison results yet.</td></tr>`;
+      } else {
+        tbody.innerHTML = rows
+          .map((r) => {
+            const cls = r.estimator === "ukf" ? "active-row" : "";
+            const psdTag = r.allPsd ? `<span class="rt-badge ok">PSD</span>` : `<span class="rt-badge alert">NON-PSD</span>`;
+            return `
+              <tr class="${cls}">
+                <td><b>${escapeHtml(r.label)}</b></td>
+                <td>${fmt(r.posRmseKm, 3)}</td>
+                <td>${fmt(r.velRmseKmS, 5)}</td>
+                <td>${fmt(r.meanNees, 2)}</td>
+                <td>${fmt(r.neesConsistencyRate * 100, 1)}%</td>
+                <td>${r.meanNormalizedNis != null ? fmt(r.meanNormalizedNis, 3) : "—"}</td>
+                <td>${r.totalGated} / ${r.totalFailedUpdates}</td>
+                <td>${psdTag} (${r.repairedTrials} rep)</td>
+                <td>${fmt(r.meanRuntimeMs, 1)}</td>
+              </tr>`;
+          })
+          .join("");
+      }
+    }
+  }
+
+  async loadAnomalyOverview({ silent = false } = {}) {
+    if (!this.backendAvailable || this.anomalyInFlight) return null;
+    try {
+      const ov = await fetchJsonStrict("/api/anomalies");
+      this.anomalyOverview = ov;
+      if (ov?.latest_scenario_run) {
+        this.anomalyRun = ov.latest_scenario_run;
+      }
+      this.anomalyError = null;
+      this._renderAnomalyDiagnosticsPanel();
+      return ov;
+    } catch (err) {
+      if (!silent) {
+        this.anomalyError = err?.message || "Failed to load anomaly intelligence.";
+        this._renderAnomalyDiagnosticsPanel();
+      }
+      return null;
+    }
+  }
+
+  async runAnomalyScenario({ silent = false } = {}) {
+    if (!this.backendAvailable || this.anomalyInFlight) return null;
+    const scenarioMode = document.querySelector("#rt-anom-scenario")?.value || "maneuver_like_state_change";
+    const estimatorType = document.querySelector("#rt-anom-estimator")?.value || "ekf";
+    const cusumH = Number(document.querySelector("#rt-anom-cusum-h")?.value ?? 4.5);
+    const glrThr = Number(document.querySelector("#rt-anom-glr-thr")?.value ?? 11.5);
+
+    this.anomalyInFlight = true;
+    this.anomalyError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const res = await fetchJsonStrict("/api/anomalies/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scenario_mode: scenarioMode,
+          estimator_type: estimatorType,
+          cusum_h: Number.isFinite(cusumH) ? cusumH : 4.5,
+          glr_threshold: Number.isFinite(glrThr) ? glrThr : 11.5,
+        }),
+      });
+      this.anomalyRun = res;
+      this.anomalyTrackHistory = res;
+      this._renderAnomalyDiagnosticsPanel();
+      return res;
+    } catch (err) {
+      if (!silent) {
+        this.anomalyError = err?.message || "Anomaly scenario execution failed.";
+        this._renderAnomalyDiagnosticsPanel();
+      }
+      return null;
+    } finally {
+      this.anomalyInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  async runAnomalyBenchmarkSuite({ silent = false } = {}) {
+    if (!this.backendAvailable || this.anomalyInFlight) return null;
+    const estimatorType = document.querySelector("#rt-anom-estimator")?.value || "ekf";
+    const cusumH = Number(document.querySelector("#rt-anom-cusum-h")?.value ?? 4.5);
+    const glrThr = Number(document.querySelector("#rt-anom-glr-thr")?.value ?? 11.5);
+
+    this.anomalyInFlight = true;
+    this.anomalyError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const res = await fetchJsonStrict("/api/anomalies/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          run_full_benchmark: true,
+          estimator_type: estimatorType,
+          n_trials: 2,
+          cusum_h: Number.isFinite(cusumH) ? cusumH : 4.5,
+          glr_threshold: Number.isFinite(glrThr) ? glrThr : 11.5,
+        }),
+      });
+      this.anomalyBenchmark = res;
+      this._renderAnomalyDiagnosticsPanel();
+      return res;
+    } catch (err) {
+      if (!silent) {
+        this.anomalyError = err?.message || "12-scenario anomaly benchmark failed.";
+        this._renderAnomalyDiagnosticsPanel();
+      }
+      return null;
+    } finally {
+      this.anomalyInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  _renderAnomalyDiagnosticsPanel() {
+    const errEl = document.querySelector("#rt-anom-error");
+    if (errEl) {
+      if (this.anomalyError) {
+        errEl.hidden = false;
+        errEl.textContent = this.anomalyError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-anom-badge");
+    const sumStrip = document.querySelector("#rt-anom-summary-strip");
+    const candStrip = document.querySelector("#rt-anom-candidates-strip");
+    const evBox = document.querySelector("#rt-anom-evidence-box");
+    const chartWrap = document.querySelector("#rt-anom-chart-wrap");
+    const tlBody = document.querySelector("#rt-anom-timeline-body");
+    const benchMetrics = document.querySelector("#rt-anom-bench-metrics");
+    const benchBody = document.querySelector("#rt-anom-bench-body");
+
+    const activeView = this.anomalyRun || this.anomalyTrackHistory;
+    const ov = this.anomalyOverview;
+    if (badge && activeView) {
+      const cls = activeView.classification || "NORMAL";
+      badge.className = `rt-chip ${anomalyClassificationTone(cls)}`;
+      badge.textContent = `${cls} · ${String(activeView.estimator_type || "ekf").toUpperCase()} · SIMULATED`;
+    }
+
+    if (sumStrip && ov) {
+      const cc = ov.classification_counts || {};
+      sumStrip.innerHTML = [
+        `<span class="rt-ms-pill ok"><strong>NORMAL</strong> ${cc.NORMAL ?? 0}</span>`,
+        `<span class="rt-ms-pill warn"><strong>OUTLIER</strong> ${cc.ISOLATED_OUTLIER ?? 0}</span>`,
+        `<span class="rt-ms-pill warn"><strong>SENSOR</strong> ${cc.SENSOR_ANOMALY ?? 0}</span>`,
+        `<span class="rt-ms-pill alert"><strong>ORBITAL CAND</strong> ${cc.ORBITAL_ANOMALY_CANDIDATE ?? 0}</span>`,
+        `<span class="rt-ms-pill"><strong>INSUFF</strong> ${cc.INSUFFICIENT_EVIDENCE ?? 0}</span>`,
+      ].join("");
+    }
+
+    if (candStrip && ov) {
+      const cands = ov.active_candidates || [];
+      candStrip.innerHTML = cands.length
+        ? cands.map((c) => `<span class="rt-ms-pill ${anomalyClassificationTone(c.classification)}"><strong>${escapeHtml(c.track_id)}</strong> ${escapeHtml(c.classification)} · Score ${fmt(c.latest_anomaly_score, 2)}</span>`).join("")
+        : `<span class="rt-ms-pill ok"><strong>TRACKER MONITOR</strong> No active anomaly candidates across active tracks</span>`;
+    }
+
+    if (evBox && activeView) {
+      const lev = activeView.latest_evidence;
+      const cus = lev?.detector_results?.cusum;
+      const glr = lev?.detector_results?.glr;
+      const interp = lev?.interpretation;
+      const cls = activeView.classification || "NORMAL";
+      evBox.innerHTML = `
+        <div><strong>${escapeHtml(activeView.track_id || "—")}</strong> · <span class="rt-badge ${anomalyClassificationTone(cls)}">${escapeHtml(cls)}</span> · Severity: <b>${escapeHtml(activeView.severity || "NONE")}</b> · Evidence Score: <b>${activeView.confidence != null ? fmt(activeView.confidence, 3) : "—"}</b></div>
+        <div>CUSUM: <b>${cus ? `${cus.drift_direction} (+${fmt(cus.cusum_pos, 2)} / -${fmt(cus.cusum_neg, 2)} / Mag ${fmt(cus.cusum_mag, 2)})` : "—"}</b> · GLR: <b>${glr ? `${fmt(glr.glr_stat, 2)} / ${fmt(glr.glr_threshold, 1)}` : "—"}</b> ${glr?.changepoint_timestamp_utc ? `(CP: ${escapeHtml(formatUtcCompact(glr.changepoint_timestamp_utc))})` : ""}</div>
+        <div>Sensor Agreement: <b>${escapeHtml(interp?.corroboration_status || "—")}</b> · Latest NIS/dof: <b>${lev ? fmt(lev.normalized_nis, 3) : "—"}</b></div>
+        <div>${escapeHtml(activeView.explanation || lev?.explanation || "")}</div>
+        <div class="rt-footnote">${escapeHtml(interp?.caveat || "Statistical evidence score is NOT a calibrated maneuver probability.")}</div>`;
+    }
+
+    if (chartWrap && activeView?.timeline) {
+      chartWrap.innerHTML = buildAnomalyTimelineSvg(activeView.timeline, activeView.config);
+    }
+
+    if (tlBody && activeView?.timeline) {
+      const rows = activeView.timeline.slice(-18).reverse();
+      if (!rows.length) {
+        tlBody.innerHTML = `<tr><td colspan="6" class="rt-empty-cell">No timeline points yet.</td></tr>`;
+      } else {
+        tlBody.innerHTML = rows
+          .map((p) => {
+            const cls = p.classification || "NORMAL";
+            return `
+              <tr>
+                <td>${escapeHtml(formatUtcCompact(p.timestamp))}</td>
+                <td>${escapeHtml(String(p.sensor_type || "").toUpperCase())}</td>
+                <td>${fmt(p.normalized_nis, 3)}</td>
+                <td>+${fmt(p.cusum_pos, 2)} / -${fmt(p.cusum_neg, 2)} / ${fmt(p.cusum_mag, 2)}</td>
+                <td>${fmt(p.glr_stat, 2)}${p.glr_triggered ? " *" : ""}</td>
+                <td><span class="rt-badge ${anomalyClassificationTone(cls)}">${escapeHtml(cls)}</span> (${fmt(p.confidence, 2)})</td>
+              </tr>`;
+          })
+          .join("");
+      }
+    }
+
+    if (benchMetrics && this.anomalyBenchmark?.aggregate_metrics) {
+      const am = this.anomalyBenchmark.aggregate_metrics;
+      benchMetrics.innerHTML = `
+        <div><span>True Positive Rate</span><strong>${fmt((am.true_positive_rate || 0) * 100, 1)}%</strong></div>
+        <div><span>False Positive Rate</span><strong>${fmt((am.false_positive_rate || 0) * 100, 1)}%</strong></div>
+        <div><span>Precision / Recall</span><strong>${fmt((am.precision || 0) * 100, 1)}% / ${fmt((am.recall || 0) * 100, 1)}%</strong></div>
+        <div><span>F1 Score</span><strong>${fmt(am.f1_score, 3)}</strong></div>
+        <div><span>Mean Det Delay</span><strong>${am.mean_detection_delay_seconds != null ? `${fmt(am.mean_detection_delay_seconds, 0)}s` : "—"}</strong></div>
+        <div><span>FA / Track-Hr</span><strong>${fmt(am.false_alarms_per_track_hour, 3)}</strong></div>`;
+    }
+
+    if (benchBody && this.anomalyBenchmark?.scenarios) {
+      const scEntries = Object.values(this.anomalyBenchmark.scenarios);
+      benchBody.innerHTML = scEntries
+        .map((s) => `
+          <tr>
+            <td><b>${escapeHtml(s.scenario_mode)}</b></td>
+            <td>${fmt((s.persistent_detection_rate || 0) * 100, 0)}%</td>
+            <td>${fmt((s.orbital_candidate_rate || 0) * 100, 0)}% / ${fmt((s.sensor_anomaly_rate || 0) * 100, 0)}% / ${fmt((s.isolated_outlier_rate || 0) * 100, 0)}%</td>
+            <td>${s.mean_detection_delay_seconds != null ? fmt(s.mean_detection_delay_seconds, 0) : "—"}</td>
+            <td>${s.mean_changepoint_error_seconds != null ? fmt(s.mean_changepoint_error_seconds, 0) : "—"}</td>
+          </tr>`)
+        .join("");
+    }
+  }
+
+  async loadMlCorrectionStatus({ silent = false } = {}) {
+    if (!this.backendAvailable || this.mlInFlight) return null;
+    try {
+      const status = await fetchJsonStrict("/api/ml-correction/status");
+      this.mlStatus = status;
+      if (status?.evaluation) {
+        this.mlEvaluation = status.evaluation;
+      }
+      this.mlError = null;
+      this._renderMlCorrectionPanel();
+      return status;
+    } catch (err) {
+      if (!silent) {
+        this.mlError = err?.message || "Failed to load ML correction status.";
+        this._renderMlCorrectionPanel();
+      }
+      return null;
+    }
+  }
+
+  async runMlPrediction({ silent = false } = {}) {
+    if (!this.backendAvailable || this.mlInFlight) return null;
+    const noradId = Number(document.querySelector("#rt-ml-object")?.value || 33741);
+    const dtSeconds = Number(document.querySelector("#rt-ml-horizon")?.value || 1800);
+
+    this.mlInFlight = true;
+    this.mlError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const pred = await fetchJsonStrict("/api/ml-correction/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          norad_id: Math.trunc(noradId),
+          dt_seconds: dtSeconds,
+        }),
+      });
+      this.mlPrediction = pred;
+      this._renderMlCorrectionPanel();
+      return pred;
+    } catch (err) {
+      if (!silent) {
+        this.mlError = err?.message || "ML prediction failed.";
+        this._renderMlCorrectionPanel();
+      }
+      return null;
+    } finally {
+      this.mlInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  async runMlEvaluation({ silent = false } = {}) {
+    if (!this.backendAvailable || this.mlInFlight) return null;
+    this.mlInFlight = true;
+    this.mlError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const ev = await fetchJsonStrict("/api/ml-correction/evaluate");
+      this.mlEvaluation = ev;
+      this._renderMlCorrectionPanel();
+      return ev;
+    } catch (err) {
+      if (!silent) {
+        this.mlError = err?.message || "ML held-out evaluation failed.";
+        this._renderMlCorrectionPanel();
+      }
+      return null;
+    } finally {
+      this.mlInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  _renderMlCorrectionPanel() {
+    const errEl = document.querySelector("#rt-ml-error");
+    if (errEl) {
+      if (this.mlError) {
+        errEl.hidden = false;
+        errEl.textContent = this.mlError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-ml-badge");
+    const predBox = document.querySelector("#rt-ml-pred-box");
+    const metricsEl = document.querySelector("#rt-ml-eval-metrics");
+    const oodBody = document.querySelector("#rt-ml-ood-body");
+    const evalBody = document.querySelector("#rt-ml-eval-body");
+
+    if (badge && this.mlPrediction) {
+      const gs = formatMlGateStatus(this.mlPrediction);
+      badge.className = `rt-chip ${gs.badgeClass}`;
+      badge.textContent = `${gs.label} · PREDICTED`;
+    }
+
+    if (predBox && this.mlPrediction) {
+      const p = this.mlPrediction;
+      const gs = formatMlGateStatus(p);
+      const reasons = p.fallback_reasons?.length ? p.fallback_reasons.join("; ") : "Inside validated LEO domain & Mahalanobis bound";
+      predBox.innerHTML = `
+        <div><strong>NORAD ${escapeHtml(p.norad_cat_id)} (${escapeHtml(p.object_name)})</strong> · Split: <b>${escapeHtml(p.split_membership)}</b> · <span class="rt-badge ${gs.badgeClass}">${escapeHtml(gs.label)}</span></div>
+        <div>Gated RIC Residual: <b>[${(p.gated_residual_ric || []).slice(0, 3).map((v) => fmt(v, 4)).join(", ")}] km</b> · Epistemic σ: <b>${fmt(p.epistemic_pos_sigma_km, 4)} km</b></div>
+        <div>Mahalanobis OOD d_M: <b>${fmt(p.mahalanobis_ood_distance, 2)} / ${fmt(p.ood_hard_threshold, 2)}</b> · Rel Energy ΔE/E: <b>${Number(p.relative_energy_change || 0).toExponential(2)}</b> · Cov PSD: <b>${p.cov_metrics_teme?.is_psd ? "YES" : "NO"}</b></div>
+        <div>SGP4 vs Cowell+J2 Disagreement: <b>${fmt(p.sgp4_cowell_disagreement_km, 4)} km</b> <span class="rt-muted">(${escapeHtml(p.disagreement_note)})</span></div>
+        <div>Gating Decision: <b>${escapeHtml(reasons)}</b></div>`;
+    }
+
+    const ev = this.mlEvaluation;
+    if (metricsEl && ev?.heldout_metrics) {
+      const hm = ev.heldout_metrics;
+      const iso = ev.dataset_isolation || {};
+      metricsEl.innerHTML = `
+        <div><span>Train / Val / Eval NORADs</span><strong>${iso.train_norad_count ?? 0} / ${iso.val_norad_count ?? 0} / ${iso.eval_norad_count ?? 0} (0 Overlap)</strong></div>
+        <div><span>Baseline → ML Pos RMSE</span><strong>${fmt(hm.baseline_pos_rmse_km, 4)} → ${fmt(hm.corrected_pos_rmse_km, 4)} km (${fmt(hm.pos_rmse_improvement_pct, 1)}%)</strong></div>
+        <div><span>Baseline → ML Vel RMSE</span><strong>${fmt(hm.baseline_vel_rmse_km_s, 6)} → ${fmt(hm.corrected_vel_rmse_km_s, 6)} km/s</strong></div>
+        <div><span>SGP4-Cowell Model Disag.</span><strong>${fmt(hm.mean_sgp4_cowell_disagreement_km, 4)} km (Not Error)</strong></div>
+        <div><span>Mean Gate / Fallbacks</span><strong>g=${fmt(hm.mean_gate_weight, 3)} · ${hm.eval_fallback_count ?? 0} / ${iso.eval_sample_count ?? 0}</strong></div>
+        <div><span>PSD Cov / OOD Fallbacks</span><strong>${hm.all_covariances_psd ? "ALL PSD" : "FAIL"} · ${ev.ood_fallback_verification?.all_fell_back_safely ? "100% OOD SAFE" : "CHECK"}</strong></div>`;
+    }
+
+    if (oodBody && ev?.ood_fallback_verification?.cases) {
+      oodBody.innerHTML = ev.ood_fallback_verification.cases
+        .map((c) => `
+          <tr>
+            <td><b>${escapeHtml(c.case)}</b></td>
+            <td>${fmt(c.gate_weight, 2)}</td>
+            <td><span class="rt-badge ${c.fallback_to_baseline ? "ok" : "alert"}">${c.fallback_to_baseline ? "FALLBACK" : "ACTIVE"}</span></td>
+            <td>${c.exact_baseline_preserved ? "EXACT (g=0)" : "MODIFIED"}</td>
+          </tr>`)
+        .join("");
+    }
+
+    if (evalBody && ev?.eval_samples_preview) {
+      evalBody.innerHTML = ev.eval_samples_preview
+        .map((r) => `
+          <tr>
+            <td><b>${escapeHtml(r.norad_cat_id)}</b> · ${fmt(r.dt_seconds / 60, 0)}m</td>
+            <td>${fmt(r.altitude_km, 0)}</td>
+            <td>${fmt(r.baseline_pos_err_km, 4)} → ${fmt(r.corrected_pos_err_km, 4)}</td>
+            <td>${fmt(r.sgp4_cowell_disagreement_km, 4)} km</td>
+            <td>g=${fmt(r.gate_weight, 2)} · ${fmt(r.mahalanobis_ood, 2)}</td>
+          </tr>`)
+        .join("");
+    }
+  }
+
+  async loadPhase5Schedule({ silent = false } = {}) {
+    if (!this.backendAvailable || this.plannerInFlight) return null;
+    try {
+      const plan = await fetchJsonStrict("/api/retasking/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reset_locked: false }),
+      });
+      this.plannerSchedule = plan;
+      this.plannerError = null;
+      this._renderPhase5PlannerPanel();
+      return plan;
+    } catch (err) {
+      if (!silent) {
+        this.plannerError = err?.message || "Failed to load Phase 5 planner schedule.";
+        this._renderPhase5PlannerPanel();
+      }
+      return null;
+    }
+  }
+
+  async runPhase5Plan({ silent = false } = {}) {
+    if (!this.backendAvailable || this.plannerInFlight) return null;
+    const mode = document.querySelector("#rt-plan-mode")?.value || "CONJUNCTION_AWARE_EIG";
+    const estimatorMode = document.querySelector("#rt-plan-estimator")?.value || "ekf";
+    const budget = Number(document.querySelector("#rt-plan-budget")?.value || 6);
+
+    this.plannerInFlight = true;
+    this.plannerError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const plan = await fetchJsonStrict("/api/retasking/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          estimator_mode: estimatorMode,
+          global_max_observations: Math.trunc(budget),
+          reset_locked: true,
+        }),
+      });
+      this.plannerSchedule = plan;
+      this._renderPhase5PlannerPanel();
+      return plan;
+    } catch (err) {
+      if (!silent) {
+        this.plannerError = err?.message || "Phase 5 schedule optimization failed.";
+        this._renderPhase5PlannerPanel();
+      }
+      return null;
+    } finally {
+      this.plannerInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  async runPhase5Replan({ silent = false } = {}) {
+    if (!this.backendAvailable || this.plannerInFlight) return null;
+    const mode = document.querySelector("#rt-plan-mode")?.value || "CONJUNCTION_AWARE_EIG";
+    this.plannerInFlight = true;
+    this.plannerError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const plan = await fetchJsonStrict("/api/retasking/replan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: "CAUSAL_OBS_PLUS_ANOMALY_ESCALATION",
+          anomaly_track_b: true,
+          complete_first_pending: true,
+          mode,
+        }),
+      });
+      this.plannerSchedule = plan;
+      this._renderPhase5PlannerPanel();
+      return plan;
+    } catch (err) {
+      if (!silent) {
+        this.plannerError = err?.message || "Dynamic replanning failed.";
+        this._renderPhase5PlannerPanel();
+      }
+      return null;
+    } finally {
+      this.plannerInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  async runPhase5Evaluate({ silent = false } = {}) {
+    if (!this.backendAvailable || this.plannerInFlight) return null;
+    const budget = Number(document.querySelector("#rt-plan-budget")?.value || 6);
+    this.plannerInFlight = true;
+    this.plannerError = null;
+    this._renderControlsAvailability();
+
+    try {
+      const ev = await fetchJsonStrict("/api/retasking/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          n_trials: 2,
+          global_max_observations: Math.trunc(budget),
+        }),
+      });
+      this.plannerEvaluation = ev;
+      this._renderPhase5PlannerPanel();
+      return ev;
+    } catch (err) {
+      if (!silent) {
+        this.plannerError = err?.message || "5-policy closed-loop benchmark failed.";
+        this._renderPhase5PlannerPanel();
+      }
+      return null;
+    } finally {
+      this.plannerInFlight = false;
+      this._renderControlsAvailability();
+    }
+  }
+
+  _renderPhase5PlannerPanel() {
+    const errEl = document.querySelector("#rt-plan-error");
+    if (errEl) {
+      if (this.plannerError) {
+        errEl.hidden = false;
+        errEl.textContent = this.plannerError;
+      } else {
+        errEl.hidden = true;
+        errEl.textContent = "";
+      }
+    }
+
+    const badge = document.querySelector("#rt-plan-badge");
+    const sensStrip = document.querySelector("#rt-plan-sensors-strip");
+    const prioBody = document.querySelector("#rt-plan-prio-body");
+    const oppBody = document.querySelector("#rt-plan-opp-body");
+    const schedBody = document.querySelector("#rt-plan-sched-body");
+    const replanBox = document.querySelector("#rt-plan-replan-box");
+    const evalBody = document.querySelector("#rt-plan-eval-body");
+
+    const plan = this.plannerSchedule;
+    if (badge && plan) {
+      const cBadge = formatPlannerConstraintBadge(plan.constraint_validation);
+      badge.className = `rt-chip ${cBadge.badgeClass}`;
+      badge.textContent = `${plan.mode} · ${cBadge.label} · SIMULATED`;
+    }
+
+    if (sensStrip && plan?.sensors_status) {
+      sensStrip.innerHTML = plan.sensors_status
+        .map((s) => `<span class="rt-ms-pill ${s.available ? "cyan" : "alert"}"><strong>${escapeHtml(s.sensor_type.toUpperCase())} (${escapeHtml(s.station.split("_")[0])})</strong> Cap ${s.assigned_observations}/${s.max_observations} · Rem ${s.remaining_capacity} · ${s.available ? "SIMULATED AVAIL" : "OFFLINE"}</span>`)
+        .join("");
+    }
+
+    if (prioBody && plan?.priorities) {
+      prioBody.innerHTML = plan.priorities
+        .map((p) => `
+          <tr>
+            <td><b>${escapeHtml(p.track_id)}</b><br/><span class="rt-muted">${escapeHtml(p.lifecycle_state)}</span></td>
+            <td>${p.pos_rss_sigma_km != null ? `${fmt(p.pos_rss_sigma_km, 3)} / +${fmt(p.predicted_sigma_growth_km, 3)} km` : "MISSING COV"}</td>
+            <td>${p.time_to_tca_seconds != null ? `dt=${fmt(p.time_to_tca_seconds, 0)}s` : "—"}</td>
+            <td>${escapeHtml(p.anomaly_classification)}</td>
+            <td><b>${fmt(p.priority_score, 3)}</b><br/><span class="rt-muted">${escapeHtml(p.explanation)}</span></td>
+          </tr>`)
+        .join("");
+    }
+
+    if (oppBody && plan?.opportunities) {
+      const sortedOpps = [...plan.opportunities]
+        .sort((a, b) => Number(b.feasible) - Number(a.feasible) || Number(b.eig_logdet_nats || 0) - Number(a.eig_logdet_nats || 0))
+        .slice(0, 14);
+      oppBody.innerHTML = sortedOpps
+        .map((o) => `
+          <tr>
+            <td><b>${escapeHtml(o.track_id)}</b> · ${escapeHtml(o.sensor_type.toUpperCase())}</td>
+            <td>${escapeHtml(formatUtcCompact(o.start_utc).slice(11, 19))}</td>
+            <td>${fmt(o.eig_logdet_nats, 3)} nats</td>
+            <td>${fmt(o.conjunction_var_reduction_km2 ?? o.conjunction_miss_var_reduction_km2, 4)} km²</td>
+            <td><span class="rt-badge ${o.feasible ? "ok" : "warn"}">${o.feasible ? "FEASIBLE" : escapeHtml((o.rejection_reasons || [])[0] || "INFEASIBLE")}</span></td>
+          </tr>`)
+        .join("");
+    }
+
+    if (schedBody && plan?.schedule) {
+      if (!plan.schedule.length) {
+        schedBody.innerHTML = `<tr><td colspan="5" class="rt-empty-cell">No feasible observations scheduled within constraints.</td></tr>`;
+      } else {
+        schedBody.innerHTML = plan.schedule
+          .map((o) => `
+            <tr>
+              <td><span class="rt-badge ${o.locked ? "ok" : "cyan"}">${escapeHtml(o.status || "SCHEDULED")}</span></td>
+              <td><b>${escapeHtml(o.track_id)}</b></td>
+              <td>${escapeHtml(o.sensor_id)} (${fmt(o.resource_cost, 2)})</td>
+              <td>${escapeHtml(formatUtcCompact(o.start_utc).slice(11, 19))} (${fmt(o.obs_duration_seconds, 0)}s)</td>
+              <td>${fmt(o.eig_logdet_nats, 3)} nats · Slew ${fmt(o.slew_required_seconds ?? 0, 1)}s</td>
+            </tr>`)
+          .join("");
+      }
+    }
+
+    if (replanBox && plan?.replan_delta) {
+      const d = plan.replan_delta;
+      replanBox.innerHTML = `
+        <div><strong>Replan Reason:</strong> ${escapeHtml(d.reason)} · Stability: <b>${fmt((d.stability_ratio || 0) * 100, 1)}%</b></div>
+        <div>Added: <b>${d.added_count ?? 0}</b> · Removed: <b>${d.removed_count ?? 0}</b> · Unchanged: <b>${d.unchanged_count ?? 0}</b></div>
+        <div>Locked Completed Preserved: <b>${plan.completed_count ?? 0}</b> · Total EIG: <b>${fmt(plan.total_expected_eig_nats, 3)} nats</b></div>
+        <div class="rt-trk-timeline">${(d.changed_assignments || []).slice(0, 6).map((c) => `<div>Slot ${c.slot_idx}: [${escapeHtml((c.previous || []).join(", "))}] → [${escapeHtml((c.updated || []).join(", "))}]</div>`).join("") || "No slot shifts needed."}</div>`;
+    }
+
+    if (evalBody && this.plannerEvaluation?.strategies) {
+      const rows = Object.values(this.plannerEvaluation.strategies);
+      evalBody.innerHTML = rows
+        .map((r) => `
+          <tr>
+            <td><b>${escapeHtml(r.mode)}</b></td>
+            <td>${fmt(r.pos_rmse_km?.mean, 4)} ± ${fmt(r.pos_rmse_km?.std, 4)}</td>
+            <td>${fmt(r.trace_reduction_km2?.mean, 3)}</td>
+            <td>${fmt(r.logdet_reduction_nats?.mean, 3)}</td>
+            <td>${fmt(r.conjunction_var_reduction_pct?.mean, 2)}%</td>
+            <td>${fmt((r.utilization_rate?.mean || 0) * 100, 0)}% · ${fmt(r.efficiency_nats_per_obs?.mean, 3)}</td>
+            <td>${fmt((r.mean_stability?.mean || 0) * 100, 1)}%</td>
+            <td><span class="rt-badge ${r.total_constraint_violations === 0 ? "ok" : "alert"}">${r.total_constraint_violations}</span></td>
+          </tr>`)
+        .join("");
+    }
   }
 }

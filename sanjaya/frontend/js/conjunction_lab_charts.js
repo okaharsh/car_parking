@@ -87,9 +87,9 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
   const domainKm = Math.min(25, Math.max(1, Math.ceil(maxDataKm)));
 
   const W = 540;
-  const H = 300;
-  const cx = 240;
-  const cy = 150;
+  const H = 316;
+  const cx = 220;
+  const cy = 158;
   const radiusPx = 118;
   const scale = radiusPx / domainKm;
 
@@ -98,6 +98,8 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
   const predX = cx + Math.min(domainKm, predMiss) * scale;
   const predY = cy;
   const predRadiusPx = Math.min(domainKm, predMiss) * scale;
+  const diag1Offset = Math.max(8, r1 * 0.72) + 4;
+  const diag5Offset = Math.max(18, r5 * 0.72) + 4;
 
   const satALabel = encounter.satALabel || "Sat A";
   const satBLabel = encounter.satBLabel || "Sat B";
@@ -105,7 +107,7 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
   let simOverlaySvg = "";
   if (beforeMiss !== null) {
     const bx = cx + Math.min(domainKm, beforeMiss) * scale;
-    const by = cy - 18;
+    const by = cy - 42;
     const sigmaTextB = beforeSigma !== null ? `Scalar 1σ ±${fmt(beforeSigma, 3)} km` : "1σ unavailable";
     const beforeRing = beforeSigma !== null && beforeSigma > 0
       ? `<circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="${safeCircleRadiusPx(beforeSigma, scale, 3.5, radiusPx).toFixed(1)}" fill="rgba(245, 158, 11, 0.14)" stroke="${LAB_COLORS.beforeEst}" stroke-dasharray="4 3" stroke-width="1.4" />`
@@ -113,11 +115,11 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
     simOverlaySvg += `
       ${beforeRing}
       <circle cx="${bx.toFixed(1)}" cy="${by.toFixed(1)}" r="4.5" fill="${LAB_COLORS.beforeEst}" class="rt-svg-interactive" data-tip="Before Observation (${escapeHtml(encounter.estimateProvenance || "SIMULATED")}): ${fmt(beforeMiss, 3)} km (${sigmaTextB})"><title>Before Observation: ${fmt(beforeMiss, 3)} km (${sigmaTextB})</title></circle>
-      <text x="${(bx + 7).toFixed(1)}" y="${(by - 7).toFixed(1)}" class="cdl-svg-lbl amber">Before obs (${fmt(beforeMiss, 2)} km)</text>`;
+      <text x="${(bx + 8).toFixed(1)}" y="${(by - 10).toFixed(1)}" class="cdl-svg-lbl amber">Before obs (${fmt(beforeMiss, 2)} km)</text>`;
 
     if (afterMiss !== null) {
       const ax = cx + Math.min(domainKm, afterMiss) * scale;
-      const ay = cy + 20;
+      const ay = cy + 44;
       const sigmaTextA = afterSigma !== null ? `Scalar 1σ ±${fmt(afterSigma, 3)} km` : "1σ unavailable";
       const afterRing = afterSigma !== null && afterSigma > 0
         ? `<circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="${safeCircleRadiusPx(afterSigma, scale, 3, radiusPx).toFixed(1)}" fill="rgba(52, 211, 153, 0.18)" stroke="${LAB_COLORS.afterEst}" stroke-width="1.5" />`
@@ -126,7 +128,7 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
         <line x1="${bx.toFixed(1)}" y1="${by.toFixed(1)}" x2="${ax.toFixed(1)}" y2="${ay.toFixed(1)}" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="3 2" />
         ${afterRing}
         <circle cx="${ax.toFixed(1)}" cy="${ay.toFixed(1)}" r="4.5" fill="${LAB_COLORS.afterEst}" class="rt-svg-interactive" data-tip="After Observation (SIMULATED): ${fmt(afterMiss, 3)} km (${sigmaTextA})"><title>After Observation: ${fmt(afterMiss, 3)} km (${sigmaTextA})</title></circle>
-        <text x="${(ax + 7).toFixed(1)}" y="${(ay + 13).toFixed(1)}" class="cdl-svg-lbl green">After obs (${fmt(afterMiss, 2)} km)</text>`;
+        <text x="${(ax + 8).toFixed(1)}" y="${(ay + 14).toFixed(1)}" class="cdl-svg-lbl green">After obs (${fmt(afterMiss, 2)} km)</text>`;
     }
   }
 
@@ -136,8 +138,11 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
     const ty = cy;
     truthSvg = `
       <polygon points="${tx.toFixed(1)},${(ty - 6).toFixed(1)} ${(tx + 6).toFixed(1)},${ty.toFixed(1)} ${tx.toFixed(1)},${(ty + 6).toFixed(1)} ${(tx - 6).toFixed(1)},${ty.toFixed(1)}" fill="${LAB_COLORS.truthEval}" stroke="#f5d0fe" stroke-width="1" class="rt-svg-interactive" data-tip="Synthetic Ground Truth (EVALUATION ONLY): ${fmt(trueMiss, 3)} km"><title>EVALUATION ONLY — True Miss: ${fmt(trueMiss, 3)} km</title></polygon>
-      <text x="${(tx + 8).toFixed(1)}" y="${(ty + 4).toFixed(1)}" class="cdl-svg-lbl purple">Truth [EVAL] (${fmt(trueMiss, 2)} km)</text>`;
+      <text x="${(tx + 8).toFixed(1)}" y="${(ty + 16).toFixed(1)}" class="cdl-svg-lbl purple">Truth [EVAL] (${fmt(trueMiss, 2)} km)</text>`;
   }
+
+  const satBLabelX = predX > W - 220 ? W - 14 : predX + 8;
+  const satBLabelAnchor = predX > W - 220 ? ' text-anchor="end"' : "";
 
   return `
     <div class="cdl-encounter-viz">
@@ -145,26 +150,26 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
         <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#060c14" stroke="rgba(148, 163, 184, 0.2)" />
         <line x1="20" y1="${cy}" x2="${W - 20}" y2="${cy}" stroke="rgba(148, 163, 184, 0.22)" stroke-dasharray="3 3" />
         <line x1="${cx}" y1="22" x2="${cx}" y2="${H - 26}" stroke="rgba(148, 163, 184, 0.22)" stroke-dasharray="3 3" />
-        <text x="${W - 24}" y="${cy - 5}" text-anchor="end" class="cdl-svg-meta">Radial miss offset (+km)</text>
-        <text x="${cx + 6}" y="30" class="cdl-svg-meta">Cross-axis (km, schematic)</text>
+        <text x="${W - 16}" y="${H - 28}" text-anchor="end" class="cdl-svg-meta">Radial miss offset (+km)</text>
+        <text x="${cx + 8}" y="28" class="cdl-svg-meta">Cross-axis (km, schematic)</text>
 
         <!-- Screening band boundaries (miss-distance thresholds, NOT collision probability) -->
         <circle cx="${cx}" cy="${cy}" r="${r5.toFixed(1)}" fill="rgba(251, 191, 36, 0.04)" stroke="rgba(251, 191, 36, 0.45)" stroke-dasharray="5 4" />
         <circle cx="${cx}" cy="${cy}" r="${r1.toFixed(1)}" fill="rgba(248, 113, 113, 0.08)" stroke="rgba(248, 113, 113, 0.65)" stroke-dasharray="3 2" />
         <circle cx="${cx}" cy="${cy}" r="${predRadiusPx.toFixed(1)}" fill="none" stroke="rgba(45, 212, 191, 0.22)" stroke-dasharray="2 3" />
-        <text x="${(cx + r1 + 3).toFixed(1)}" y="${(cy - r1 * 0.5).toFixed(1)}" class="cdl-svg-lbl red">1 km HIGH</text>
-        <text x="${(cx + r5 * 0.72).toFixed(1)}" y="${(cy - r5 * 0.72).toFixed(1)}" class="cdl-svg-lbl amber">5 km MED</text>
+        <text x="${(cx - diag1Offset).toFixed(1)}" y="${(cy - diag1Offset).toFixed(1)}" text-anchor="end" class="cdl-svg-lbl red">1 km HIGH</text>
+        <text x="${(cx - diag5Offset).toFixed(1)}" y="${(cy - diag5Offset).toFixed(1)}" text-anchor="end" class="cdl-svg-lbl amber">5 km MED</text>
 
         <!-- Satellite A reference trajectory centered at origin -->
         <line x1="${cx - 140}" y1="${cy + 38}" x2="${cx + 150}" y2="${cy - 40}" stroke="${LAB_COLORS.satA}" stroke-width="2" opacity="0.85" />
         <circle cx="${cx}" cy="${cy}" r="5.5" fill="${LAB_COLORS.satA}" class="rt-svg-interactive" data-tip="Satellite A (${escapeHtml(satALabel)}) — Reference TCA Origin (PUBLIC/PREDICTED)"><title>${escapeHtml(satALabel)} at TCA</title></circle>
-        <text x="${cx - 12}" y="${cy + 18}" text-anchor="end" class="cdl-svg-lbl cyan">${escapeHtml(satALabel)} (Ref A)</text>
+        <text x="${cx - 10}" y="${cy + 20}" text-anchor="end" class="cdl-svg-lbl cyan">${escapeHtml(satALabel)} (Ref A)</text>
 
         <!-- Satellite B nominal predicted trajectory at TCA -->
         <line x1="${(predX - 105).toFixed(1)}" y1="${(predY - 90).toFixed(1)}" x2="${(predX + 105).toFixed(1)}" y2="${(predY + 90).toFixed(1)}" stroke="${LAB_COLORS.satB}" stroke-width="2" stroke-dasharray="6 3" opacity="0.9" />
         <line x1="${cx}" y1="${cy}" x2="${predX.toFixed(1)}" y2="${predY.toFixed(1)}" stroke="#e2e8f0" stroke-width="1.6" />
         <circle cx="${predX.toFixed(1)}" cy="${predY.toFixed(1)}" r="5.5" fill="${LAB_COLORS.satB}" class="rt-svg-interactive" data-tip="Satellite B (${escapeHtml(satBLabel)}) — Scalar Predicted Miss: ${fmt(predMiss, 3)} km (${escapeHtml(encounter.nominalProvenance || "PREDICTED")})"><title>${escapeHtml(satBLabel)} — Scalar Miss ${fmt(predMiss, 3)} km</title></circle>
-        <text x="${(predX + 8).toFixed(1)}" y="${(predY - 10).toFixed(1)}" class="cdl-svg-lbl teal">${escapeHtml(satBLabel)} · ${fmt(predMiss, 2)} km</text>
+        <text x="${satBLabelX.toFixed(1)}" y="${(predY - 12).toFixed(1)}"${satBLabelAnchor} class="cdl-svg-lbl teal">${escapeHtml(satBLabel)} · ${fmt(predMiss, 2)} km</text>
 
         ${simOverlaySvg}
         ${truthSvg}
