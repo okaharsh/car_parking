@@ -5,6 +5,7 @@ propagation against current UTC, freshness reporting, and static frontend hostin
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import logging
@@ -55,6 +56,28 @@ logger = logging.getLogger(__name__)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EVENTS_PATH = PROJECT_ROOT / "data" / "conjunction_events.json"
 mimetypes.add_type("font/woff2", ".woff2")
+
+
+def _catalogue_fingerprint(records: list[dict[str, Any]]) -> str:
+    """Deterministic digest of active catalogue orbital elements for screening sync verification."""
+    hasher = hashlib.sha256()
+    rows: list[tuple[int, str, str, str, str]] = []
+    for rec in records:
+        try:
+            nid = int(rec.get("NORAD_CAT_ID") or 0)
+        except (TypeError, ValueError):
+            nid = 0
+        rows.append((
+            nid,
+            str(rec.get("EPOCH") or ""),
+            str(rec.get("MEAN_MOTION") or ""),
+            str(rec.get("ECCENTRICITY") or ""),
+            str(rec.get("INCLINATION") or ""),
+        ))
+    rows.sort(key=lambda item: item[0])
+    for item in rows:
+        hasher.update(("|".join(str(x) for x in item) + "\n").encode("utf-8"))
+    return hasher.hexdigest()[:16]
 
 
 def _utc_iso(dt: datetime) -> str:
@@ -324,6 +347,7 @@ def _build_conjunctions_payload(
     """Build filtered, bounded read-only response for GET /api/conjunctions."""
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     snapshot = service.get_events_snapshot()
+    screening_status = service.compute_conjunction_screening_status(now)
     filtered = _filter_conjunction_events(snapshot["events"], params)
 
     limit: int | None = None
@@ -331,8 +355,13 @@ def _build_conjunctions_payload(
         limit = _parse_strict_pos_int(params["limit"][0], "limit", min_value=1, max_value=500)
 
     returned = filtered[:limit] if limit is not None else filtered
+    ev_meta = snapshot["metadata"] if isinstance(snapshot["metadata"], dict) else {}
     return {
         "generated_utc": _utc_iso(now),
+        "screening_timestamp": ev_meta.get("generation_timestamp"),
+        "historical": bool(screening_status.get("historical_window")),
+        "stale_against_catalogue": not bool(screening_status.get("catalogue_matches_screening")),
+        "conjunction_screening": screening_status,
         "provenance": {
             "catalogue_elements": "PUBLIC",
             "conjunction_screening": "PREDICTED",
@@ -433,10 +462,20 @@ class SanjayaService:
         self.celestrak_session = celestrak_session
 
         self._lock = threading.RLock()
+        self._screening_lock = threading.Lock()
+        self._commit_local = threading.local()
         self.catalogue: list[dict[str, Any]] = []
         self.metadata: dict[str, Any] = {}
         self.events_data: dict[str, Any] = {"metadata": {}, "events": []}
         self._satrec_cache: dict[int, Satrec] = {}
+        self._catalogue_generation: int = 0
+        self._catalogue_signature: str | None = None
+        self._last_screening_outcome: dict[str, Any] = {
+            "status": None,
+            "last_attempt_utc": None,
+            "last_error": None,
+            "failed_generation": None,
+        }
 
         self.last_successful_propagation_utc: str | None = None
         self.last_successful_propagation_count: int = 0
@@ -466,11 +505,9 @@ class SanjayaService:
             providers=providers_map,
             groups=self.default_groups,
             sync_json=True,
-            on_commit=lambda info: self._reload_from_canonical_store(
-                last_attempt_utc=info.get("completed_utc")
-            ),
+            on_commit=self._handle_live_catalogue_commit,
         )
-        self._reload_from_canonical_store()
+        self._reload_from_canonical_store(reload_events=True)
         if enable_scheduler:
             self.live_ingestion.start_scheduler()
 
@@ -478,7 +515,12 @@ class SanjayaService:
         """Gracefully stop background live-ingestion scheduler."""
         self.live_ingestion.stop_scheduler()
 
-    def _reload_from_canonical_store(self, *, last_attempt_utc: str | None = None) -> None:
+    def _reload_from_canonical_store(
+        self,
+        *,
+        last_attempt_utc: str | None = None,
+        reload_events: bool = False,
+    ) -> None:
         """Reload active catalogue records from the canonical SQLite store (JSON fallback only if DB is empty)."""
         with self._lock:
             disk_records, disk_meta = load_cached_catalogue(self.catalogue_path, self.metadata_path)
@@ -512,7 +554,15 @@ class SanjayaService:
                 self.catalogue = disk_records
                 self.metadata = disk_meta or {}
 
-            if self.events_path.exists():
+            new_sig = _catalogue_fingerprint(self.catalogue)
+            if self._catalogue_signature != new_sig or self._catalogue_generation == 0:
+                self._catalogue_generation += 1
+                self._catalogue_signature = new_sig
+
+            should_read_events = reload_events or (
+                not self.events_data.get("metadata") and not self.events_data.get("events")
+            )
+            if should_read_events and self.events_path.exists():
                 try:
                     loaded_events = json.loads(self.events_path.read_text(encoding="utf-8"))
                     if isinstance(loaded_events, dict):
@@ -520,6 +570,176 @@ class SanjayaService:
                 except Exception as exc:
                     logger.warning("Failed to read conjunction events %s: %s", self.events_path, exc)
             self._rebuild_satrec_cache()
+
+    def _handle_live_catalogue_commit(self, commit_info: dict[str, Any]) -> None:
+        """Synchronize in-memory catalogue and re-run conjunction screening after SQLite commits."""
+        self._reload_from_canonical_store(last_attempt_utc=commit_info.get("completed_utc"))
+        if getattr(self._commit_local, "suppress_screening", False):
+            return
+        with self._lock:
+            target_gen = self._catalogue_generation
+        now_dt = _parse_iso_utc(commit_info.get("completed_utc")) or datetime.now(timezone.utc)
+        screen_res = self.run_conjunction_screening(now_utc=now_dt, expected_generation=target_gen)
+        commit_info["conjunction_screening"] = screen_res
+
+    def compute_conjunction_screening_status(self, now_utc: datetime | None = None) -> dict[str, Any]:
+        """Compute explicit provenance, generation-match, historical-window, and failure status for screening."""
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        with self._lock:
+            ev_meta = dict(self.events_data.get("metadata") or {})
+            ev_count = len(self.events_data.get("events") or [])
+            cat_len = len(self.catalogue)
+            cat_gen = self._catalogue_generation
+            cat_sig = self._catalogue_signature
+            latest_epoch_iso = (self.metadata.get("data_epoch_range") or {}).get("latest")
+            last_outcome = dict(self._last_screening_outcome)
+
+        gen_ts = ev_meta.get("generation_timestamp")
+        screened_sig = ev_meta.get("catalogue_signature")
+        if not gen_ts:
+            catalogue_matches = False
+        elif screened_sig is not None:
+            catalogue_matches = bool(screened_sig == cat_sig)
+        else:
+            screened_count = ev_meta.get("objects_screened")
+            ev_newest_dt = _parse_iso_utc(ev_meta.get("newest_input_epoch"))
+            cat_newest_dt = _parse_iso_utc(latest_epoch_iso)
+            count_matches = (screened_count == cat_len)
+            epoch_matches = (
+                ev_newest_dt is None
+                or cat_newest_dt is None
+                or abs((cat_newest_dt - ev_newest_dt).total_seconds()) <= 1.0
+            )
+            catalogue_matches = bool(count_matches and epoch_matches)
+
+        window_end_dt = _parse_iso_utc(ev_meta.get("window_end_utc"))
+        historical_window = bool(window_end_dt is not None and window_end_dt < now)
+
+        failed_for_current = (
+            last_outcome.get("status") == "FAILED"
+            and last_outcome.get("failed_generation") == cat_gen
+        )
+        if failed_for_current:
+            status = "FAILED"
+        elif not gen_ts:
+            status = "NOT_RUN"
+        elif not catalogue_matches:
+            status = "STALE_CATALOGUE_MISMATCH"
+        elif historical_window:
+            status = "HISTORICAL_WINDOW"
+        else:
+            status = "CURRENT"
+
+        return {
+            "status": status,
+            "last_successful_utc": gen_ts,
+            "last_attempt_utc": last_outcome.get("last_attempt_utc") or gen_ts,
+            "last_error": last_outcome.get("last_error") if failed_for_current else None,
+            "catalogue_generation": cat_gen,
+            "screened_catalogue_generation": ev_meta.get("catalogue_generation"),
+            "catalogue_signature": cat_sig,
+            "screened_catalogue_signature": screened_sig,
+            "catalogue_matches_screening": catalogue_matches,
+            "historical_window": historical_window,
+            "window_start_utc": ev_meta.get("window_start_utc"),
+            "window_end_utc": ev_meta.get("window_end_utc"),
+            "objects_screened": ev_meta.get("objects_screened"),
+            "event_count": ev_meta.get("event_count", ev_count),
+        }
+
+    def _screening_needs_sync(self) -> bool:
+        status = self.compute_conjunction_screening_status()
+        return not bool(status.get("catalogue_matches_screening"))
+
+    def run_conjunction_screening(
+        self,
+        *,
+        now_utc: datetime | None = None,
+        expected_generation: int | None = None,
+    ) -> dict[str, Any]:
+        """Run full-catalogue conjunction screening on a coherent snapshot with generation fencing."""
+        import backend.screening.conjunction as conj_mod
+
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        attempt_iso = _utc_iso(now)
+        with self._screening_lock:
+            with self._lock:
+                cat_snapshot = list(self.catalogue)
+                meta_snapshot = dict(self.metadata)
+                gen = self._catalogue_generation
+                sig = self._catalogue_signature
+
+            if expected_generation is not None and gen != expected_generation:
+                return {
+                    "executed": False,
+                    "updated": False,
+                    "superseded": True,
+                    "status": "SUPERSEDED",
+                    "catalogue_generation": gen,
+                }
+
+            try:
+                screened = conj_mod.screen_full_catalogue(cat_snapshot, start_utc=now)
+                ev_meta = screened.setdefault("metadata", {})
+                ev_meta["catalogue_generation"] = gen
+                ev_meta["catalogue_signature"] = sig
+                ev_meta["catalogue_retrieval_utc"] = meta_snapshot.get("timestamp")
+                ev_meta["canonical_store"] = meta_snapshot.get("canonical_store") or "sqlite"
+                ev_meta.setdefault(
+                    "provenance",
+                    {"catalogue_elements": "PUBLIC", "conjunction_screening": "PREDICTED"},
+                )
+            except Exception as exc:
+                err_msg = redact_secrets(exc)
+                logger.warning("Post-refresh conjunction screening failed (preserved prior events): %s", err_msg)
+                with self._lock:
+                    self._last_screening_outcome = {
+                        "status": "FAILED",
+                        "last_attempt_utc": attempt_iso,
+                        "last_error": err_msg,
+                        "failed_generation": gen,
+                    }
+                return {
+                    "executed": True,
+                    "updated": False,
+                    "superseded": False,
+                    "status": "FAILED",
+                    "error": err_msg,
+                    "catalogue_generation": gen,
+                }
+
+            with self._lock:
+                if self._catalogue_generation != gen:
+                    logger.info(
+                        "Discarding superseded conjunction screening for catalogue gen %s (current gen %s)",
+                        gen,
+                        self._catalogue_generation,
+                    )
+                    return {
+                        "executed": True,
+                        "updated": False,
+                        "superseded": True,
+                        "status": "SUPERSEDED",
+                        "catalogue_generation": self._catalogue_generation,
+                    }
+                conj_mod.save_output(screened, self.events_path)
+                self.events_data = screened
+                self._last_screening_outcome = {
+                    "status": "CURRENT",
+                    "last_attempt_utc": attempt_iso,
+                    "last_error": None,
+                    "failed_generation": None,
+                }
+                return {
+                    "executed": True,
+                    "updated": True,
+                    "superseded": False,
+                    "status": "CURRENT",
+                    "generation_timestamp": ev_meta.get("generation_timestamp"),
+                    "catalogue_generation": gen,
+                    "objects_screened": ev_meta.get("objects_screened"),
+                    "event_count": ev_meta.get("event_count"),
+                }
 
     def reload_from_disk(self) -> None:
         self._reload_from_canonical_store()
@@ -706,9 +926,11 @@ class SanjayaService:
 
         live_status = self.live_ingestion.get_status_payload(now=now)
         strict_summary = live_status.get("summary") or {}
+        screening_status = self.compute_conjunction_screening_status(now)
         return {
             "freshness_state": state,
             "canonical_store": "sqlite",
+            "catalogue_generation": self._catalogue_generation,
             "prediction_notice": "SGP4 predicted positions from OMM elements — not live sensor observations",
             "last_provider_retrieval_utc": retrieval_iso,
             "retrieval_age_hours": round(retrieval_age_hours, 3) if retrieval_age_hours is not None else None,
@@ -720,7 +942,8 @@ class SanjayaService:
                 "latest_age_hours": round(element_age_hours, 3) if element_age_hours is not None else None,
             },
             "last_successful_propagation_utc": self.last_successful_propagation_utc,
-            "last_conjunction_screening_utc": self.events_data.get("metadata", {}).get("generation_timestamp"),
+            "last_conjunction_screening_utc": screening_status["last_successful_utc"],
+            "conjunction_screening": screening_status,
             "record_count": len(self.catalogue),
             "object_freshness_counts": self.compute_object_freshness_counts(now),
             "strict_precision_counts": strict_summary.get("counts"),
@@ -792,6 +1015,8 @@ class SanjayaService:
         prev_sess = getattr(ct_adapter, "session", None)
         prev_enforce = self.live_ingestion.enforce_provider_intervals
         prev_cd = self.live_ingestion.manual_cooldown_seconds
+        prev_suppress = getattr(self._commit_local, "suppress_screening", False)
+        self._commit_local.suppress_screening = not run_screening
         try:
             if session is not None and ct_adapter is not None and hasattr(ct_adapter, "session"):
                 ct_adapter.session = session
@@ -803,6 +1028,7 @@ class SanjayaService:
                 bypass_cooldown=True,
             )
         finally:
+            self._commit_local.suppress_screening = prev_suppress
             if session is not None and ct_adapter is not None and hasattr(ct_adapter, "session"):
                 ct_adapter.session = prev_sess
             self.live_ingestion.enforce_provider_intervals = prev_enforce
@@ -811,22 +1037,20 @@ class SanjayaService:
         elements_updated = int(live_res.get("updated_count", 0)) > 0
         http_succeeded = live_res.get("status") in ("SUCCEEDED", "PARTIAL_SUCCESS", "SUCCEEDED_NOT_MODIFIED")
         refreshed = bool(elements_updated)
+        screening_out: dict[str, Any] = live_res.get("conjunction_screening") or {}
 
         if elements_updated:
-            self._reload_from_canonical_store(last_attempt_utc=live_res.get("completed_utc"))
-            if run_screening:
-                from backend.screening.conjunction import save_output, screen_full_catalogue
-
-                with self._lock:
-                    try:
-                        screened = screen_full_catalogue(self.catalogue, start_utc=now)
-                        self.events_data = screened
-                        save_output(screened, self.events_path)
-                    except Exception as exc:
-                        logger.warning("Post-refresh conjunction screening failed (preserved prior events): %s", exc)
+            if not screening_out and run_screening:
+                screening_out = self.run_conjunction_screening(now_utc=now)
         else:
             with self._lock:
                 self.metadata["last_refresh_attempt_utc"] = _utc_iso(now)
+            if (
+                run_screening
+                and live_res.get("status") not in ("FAILED_PRESERVED_LKG", "SKIPPED_LOCKED", "ERROR")
+                and self._screening_needs_sync()
+            ):
+                screening_out = self.run_conjunction_screening(now_utc=now)
 
         positions = self.propagate_current_positions(now)
         freshness = self.compute_freshness(now)
@@ -855,6 +1079,8 @@ class SanjayaService:
             "refreshed": refreshed,
             "elements_updated": elements_updated,
             "http_fetch_succeeded": http_succeeded,
+            "screening_executed": bool(screening_out.get("executed")),
+            "conjunction_screening": screening_out or freshness.get("conjunction_screening"),
             "job_id": live_res.get("job_id"),
             "status": live_res.get("status"),
             "received_count": live_res.get("fetched_count", 0),
@@ -1610,8 +1836,12 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                     if res.get("status") == "SKIPPED_LOCKED":
                         self._send_json(res, HTTPStatus.CONFLICT)
                         return
-                    if res.get("updated_count", 0) > 0:
-                        service.reload_from_disk()
+                    if (
+                        res.get("updated_count", 0) == 0
+                        and res.get("status") not in ("FAILED_PRESERVED_LKG", "ERROR")
+                        and service._screening_needs_sync()
+                    ):
+                        res["conjunction_screening"] = service.run_conjunction_screening()
                     self._send_json(res)
                 except (ValueError, KeyError, TypeError) as exc:
                     self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
@@ -1636,8 +1866,12 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                     if res.get("status") == "SKIPPED_LOCKED" and "cooldown" in str(res.get("reason", "")).lower():
                         self._send_json(res, HTTPStatus.TOO_MANY_REQUESTS)
                         return
-                    if res.get("updated_count", 0) > 0:
-                        service.reload_from_disk()
+                    if (
+                        res.get("updated_count", 0) == 0
+                        and res.get("status") not in ("FAILED_PRESERVED_LKG", "ERROR")
+                        and service._screening_needs_sync()
+                    ):
+                        res["conjunction_screening"] = service.run_conjunction_screening()
                     self._send_json(res)
                 except (ValueError, KeyError, TypeError) as exc:
                     self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)
@@ -1663,8 +1897,12 @@ def make_handler(service: SanjayaService, project_root: Path = PROJECT_ROOT):
                     if res.get("status") == "SKIPPED_LOCKED" and "cooldown" in str(res.get("reason", "")).lower():
                         self._send_json(res, HTTPStatus.TOO_MANY_REQUESTS)
                         return
-                    if res.get("updated_count", 0) > 0:
-                        service.reload_from_disk()
+                    if (
+                        res.get("updated_count", 0) == 0
+                        and res.get("status") not in ("FAILED_PRESERVED_LKG", "ERROR")
+                        and service._screening_needs_sync()
+                    ):
+                        res["conjunction_screening"] = service.run_conjunction_screening()
                     self._send_json(res)
                 except (ValueError, KeyError, TypeError) as exc:
                     self._send_json({"error": redact_secrets(exc)}, HTTPStatus.BAD_REQUEST)

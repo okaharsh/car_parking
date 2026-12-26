@@ -617,7 +617,10 @@ export class LiveCatalogueMonitor {
     ]);
     const outcome = summarizeRefreshOutcome(finalRes, statusPayload);
     this.setActionFeedback(outcome.message, outcome.tone);
-    if (outcome.updatedElements && typeof this.onCatalogueSynchronized === "function") {
+    const screeningUpdated = Boolean(
+      res?.conjunction_screening?.updated || finalRes?.conjunction_screening?.updated
+    );
+    if ((outcome.updatedElements || screeningUpdated) && typeof this.onCatalogueSynchronized === "function") {
       await this.onCatalogueSynchronized();
     }
     return outcome;

@@ -25,6 +25,47 @@ export function setSystemStatusFeedback(statusLabel, { tone = "normal", title = 
   }
 }
 
+export function createPeriodicStateSyncHandler({
+  readJson,
+  dashboard,
+  globe,
+  onClockOffset = null,
+}) {
+  return async function periodicStateSync() {
+    const prevFreshness = dashboard?.freshness || null;
+    const res = await readJson("/api/positions");
+    if (res?.server_utc && typeof onClockOffset === "function") {
+      onClockOffset(new Date(res.server_utc).getTime() - Date.now());
+    }
+    const nextFreshness = res?.freshness || null;
+    const screeningChanged = Boolean(
+      nextFreshness && prevFreshness && (
+        (nextFreshness.last_conjunction_screening_utc ?? null) !== (prevFreshness.last_conjunction_screening_utc ?? null)
+        || (nextFreshness.last_provider_retrieval_utc ?? null) !== (prevFreshness.last_provider_retrieval_utc ?? null)
+        || (
+          nextFreshness.catalogue_generation !== undefined
+          && prevFreshness.catalogue_generation !== undefined
+          && nextFreshness.catalogue_generation !== prevFreshness.catalogue_generation
+        )
+        || (
+          nextFreshness.conjunction_screening?.screened_catalogue_generation !== undefined
+          && prevFreshness.conjunction_screening?.screened_catalogue_generation !== undefined
+          && nextFreshness.conjunction_screening?.screened_catalogue_generation !== prevFreshness.conjunction_screening?.screened_catalogue_generation
+        )
+      )
+    );
+    if (screeningChanged) {
+      const fullState = await readJson("/api/state");
+      dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
+      globe?.updateCatalogueData?.(fullState.positions, fullState.catalogue);
+      dashboard.setFreshness(fullState.freshness);
+      return { resynced: true, state: fullState };
+    }
+    dashboard.updatePositionsOnly(res.positions, res.freshness);
+    return { resynced: false, positions: res };
+  };
+}
+
 export function createManualRefreshHandler({
   readJson,
   dashboard,
@@ -63,9 +104,12 @@ export function createManualRefreshHandler({
     try {
       const refreshRes = await readJson("/api/refresh", { method: "POST" });
       const elementsUpdated = Boolean(refreshRes.elements_updated ?? refreshRes.refreshed);
+      const screeningUpdated = Boolean(
+        refreshRes.screening_executed || refreshRes.conjunction_screening?.updated
+      );
       const httpOk = Boolean(refreshRes.http_fetch_succeeded ?? elementsUpdated);
 
-      if (elementsUpdated) {
+      if (elementsUpdated || screeningUpdated) {
         const fullState = await readJson("/api/state");
         dashboard.setData(fullState.catalogue, fullState.positions, fullState.events);
         globe?.updateCatalogueData?.(fullState.positions, fullState.catalogue);
@@ -312,13 +356,17 @@ async function initialize() {
 
     // Periodic backend state sync (30s) when running against backend.main
     if (backendApiAvailable) {
+      const syncState = createPeriodicStateSyncHandler({
+        readJson,
+        dashboard,
+        globe,
+        onClockOffset: (offsetMs) => {
+          clockOffsetMs = offsetMs;
+        },
+      });
       setInterval(async () => {
         try {
-          const res = await readJson("/api/positions");
-          if (res.server_utc) {
-            clockOffsetMs = new Date(res.server_utc).getTime() - Date.now();
-          }
-          dashboard.updatePositionsOnly(res.positions, res.freshness);
+          await syncState();
         } catch {
           // Keep smooth local SGP4 propagation if transient network hiccup occurs
         }

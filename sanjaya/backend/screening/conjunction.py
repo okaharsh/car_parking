@@ -6,7 +6,9 @@ import argparse
 import itertools
 import json
 import math
+import os
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -495,6 +497,11 @@ def screen_full_catalogue(
     miss_threshold_km: float = 10.0,
     min_rel_speed_km_s: float = 1.0,
     demo_pair_norads: tuple[int, int] = (30802, 33741),
+    *,
+    catalogue_generation: int | str | None = None,
+    catalogue_signature: str | None = None,
+    catalogue_retrieval_utc: str | None = None,
+    canonical_store: str | None = None,
 ) -> dict[str, Any]:
     """Screen the full OMM catalogue with vectorized SGP4, spatial KD-trees,
     conservative speed-aware bounds, low-relative-speed separation, and TCA refinement.
@@ -724,46 +731,60 @@ def screen_full_catalogue(
         for e in events
     )
 
-    return {
-        "metadata": {
-            "generation_timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "screening_scope": "FULL_CATALOGUE",
-            "window_start_utc": start_utc.isoformat().replace("+00:00", "Z"),
-            "window_end_utc": end_utc.isoformat().replace("+00:00", "Z"),
-            "screening_method": "vectorized SGP4 + cKDTree + speed-aware linear bound + bounded TCA minimization",
-            "prediction_window_hours": float(hours),
-            "time_step_seconds": float(step_seconds),
-            "miss_distance_threshold_km": float(miss_threshold_km),
-            "min_relative_velocity_km_s": float(min_rel_speed_km_s),
-            "filtering_rule": (
-                f"Pairs with relative speed below {min_rel_speed_km_s:.1f} km/s at closest approach are listed "
-                "separately from fast crossings. These slow encounters include docked and formation-flying "
-                "objects, but speed alone cannot tell them apart from a genuine slow approach."
-            ),
-            "coordinate_frame": "TEME",
-            "position_units": "kilometres",
-            "velocity_units": "kilometres per second",
-            "catalogue_count": len(records),
-            "unique_valid_objects": len(unique_entries),
-            "duplicate_records_skipped": duplicate_records_skipped,
-            "objects_screened": n_valid,
-            "excluded_propagation_count": len(propagation_errors),
-            "candidate_pairs": len(candidate_pair_keys),
-            "broad_candidate_intervals": broad_candidate_intervals,
-            "refinement_count": refinement_count,
-            "event_count": len(events),
-            "co_flying_filtered_count": len(co_flying_events),
-            "demo_pair_norads": [int(demo_pair_norads[0]), int(demo_pair_norads[1])],
-            "demo_pair_included": demo_included,
-            "runtime_seconds": round(elapsed, 4),
-            "input_data_age_hours": round(data_age_hours, 4) if data_age_hours is not None else None,
-            "oldest_input_epoch": oldest_epoch,
-            "newest_input_epoch": newest_epoch,
-            "collision_probability": "unavailable: OMM data provides no covariance",
-            "risk_bands": "prototype miss-distance categories only; not collision probability",
-            "sgp4_initialization_errors": initialization_errors,
-            "sgp4_propagation_errors": propagation_errors,
+    metadata: dict[str, Any] = {
+        "generation_timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "screening_scope": "FULL_CATALOGUE",
+        "window_start_utc": start_utc.isoformat().replace("+00:00", "Z"),
+        "window_end_utc": end_utc.isoformat().replace("+00:00", "Z"),
+        "screening_method": "vectorized SGP4 + cKDTree + speed-aware linear bound + bounded TCA minimization",
+        "prediction_window_hours": float(hours),
+        "time_step_seconds": float(step_seconds),
+        "miss_distance_threshold_km": float(miss_threshold_km),
+        "min_relative_velocity_km_s": float(min_rel_speed_km_s),
+        "filtering_rule": (
+            f"Pairs with relative speed below {min_rel_speed_km_s:.1f} km/s at closest approach are listed "
+            "separately from fast crossings. These slow encounters include docked and formation-flying "
+            "objects, but speed alone cannot tell them apart from a genuine slow approach."
+        ),
+        "coordinate_frame": "TEME",
+        "position_units": "kilometres",
+        "velocity_units": "kilometres per second",
+        "catalogue_count": len(records),
+        "unique_valid_objects": len(unique_entries),
+        "duplicate_records_skipped": duplicate_records_skipped,
+        "objects_screened": n_valid,
+        "excluded_propagation_count": len(propagation_errors),
+        "candidate_pairs": len(candidate_pair_keys),
+        "broad_candidate_intervals": broad_candidate_intervals,
+        "refinement_count": refinement_count,
+        "event_count": len(events),
+        "co_flying_filtered_count": len(co_flying_events),
+        "demo_pair_norads": [int(demo_pair_norads[0]), int(demo_pair_norads[1])],
+        "demo_pair_included": demo_included,
+        "runtime_seconds": round(elapsed, 4),
+        "input_data_age_hours": round(data_age_hours, 4) if data_age_hours is not None else None,
+        "oldest_input_epoch": oldest_epoch,
+        "newest_input_epoch": newest_epoch,
+        "collision_probability": "unavailable: OMM data provides no covariance",
+        "risk_bands": "prototype miss-distance categories only; not collision probability",
+        "provenance": {
+            "catalogue_elements": "PUBLIC",
+            "conjunction_screening": "PREDICTED",
         },
+        "sgp4_initialization_errors": initialization_errors,
+        "sgp4_propagation_errors": propagation_errors,
+    }
+    if catalogue_generation is not None:
+        metadata["catalogue_generation"] = catalogue_generation
+    if catalogue_signature is not None:
+        metadata["catalogue_signature"] = catalogue_signature
+    if catalogue_retrieval_utc is not None:
+        metadata["catalogue_retrieval_utc"] = catalogue_retrieval_utc
+    if canonical_store is not None:
+        metadata["canonical_store"] = canonical_store
+
+    return {
+        "metadata": metadata,
         "events": events,
         "co_flying_events": co_flying_events,
     }
@@ -829,7 +850,15 @@ def _build_event_payload(
 
 def save_output(result: dict, path: Path = OUTPUT_PATH) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    payload_text = json.dumps(result, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload_text)
+        os.replace(tmp_name, path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
 
 
 def main(argv: list[str] | None = None) -> int:

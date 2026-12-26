@@ -51,15 +51,27 @@ export function formatNumber(value, digits = 3) {
 
 const EVENT_ROW_LIMIT = 100;
 
-export function describeScreeningScope(metadata, shownCount, nowMs = Date.now()) {
+export function describeScreeningScope(metadata, shownCount, nowMs = Date.now(), screeningStatus = null) {
   if (metadata?.screening_scope !== "FULL_CATALOGUE") {
     return "Screening scope not recorded in this event file.";
   }
   const minute = (value) => String(value).slice(0, 16).replace("T", " ");
   const past = Date.parse(metadata.window_end_utc) < nowMs ? " (this window has passed)" : "";
-  return `${metadata.objects_screened} objects screened, ${minute(metadata.window_start_utc)} to ${minute(metadata.window_end_utc)} UTC${past}. `
+  let text = `${metadata.objects_screened} objects screened, ${minute(metadata.window_start_utc)} to ${minute(metadata.window_end_utc)} UTC${past}. `
     + `Showing the closest ${shownCount} of ${metadata.event_count} fast crossings. `
     + `${metadata.co_flying_filtered_count} slow pairs (below 1 km/s) are not listed.`;
+
+  const status = screeningStatus?.status ? String(screeningStatus.status).toUpperCase() : "";
+  if (status === "FAILED") {
+    const err = screeningStatus?.last_error ? ` (${screeningStatus.last_error})` : "";
+    text += ` Warning: Latest screening failed${err}; displaying prior snapshot.`;
+  } else if (
+    status === "STALE_CATALOGUE_MISMATCH"
+    || screeningStatus?.catalogue_matches_screening === false
+  ) {
+    text += " Warning: Results were screened against a prior catalogue snapshot; refresh or re-screen to compute current crossings.";
+  }
+  return text;
 }
 
 export function describeEventContext(event) {
@@ -414,9 +426,19 @@ export class Dashboard {
 
     const screenEl = document.querySelector("#freshness-screening");
     if (screenEl) {
-      screenEl.textContent = freshness.last_conjunction_screening_utc
+      const baseTs = freshness.last_conjunction_screening_utc
         ? formatUtc(freshness.last_conjunction_screening_utc)
         : "—";
+      const scStatus = freshness.conjunction_screening?.status;
+      if (scStatus === "FAILED") {
+        screenEl.textContent = `${baseTs} (Screening failed)`;
+      } else if (scStatus === "STALE_CATALOGUE_MISMATCH") {
+        screenEl.textContent = `${baseTs} (Prior catalogue)`;
+      } else if (scStatus === "HISTORICAL_WINDOW") {
+        screenEl.textContent = `${baseTs} (Window passed)`;
+      } else {
+        screenEl.textContent = baseTs;
+      }
     }
 
     this._renderElementAge();
@@ -902,7 +924,12 @@ export class Dashboard {
     const shownCount = selectableEvents.length;
     const scopeEl = document.querySelector("#events-scope");
     if (scopeEl) {
-      const baseScope = describeScreeningScope(this.eventsData?.metadata, shownCount);
+      const baseScope = describeScreeningScope(
+        this.eventsData?.metadata,
+        shownCount,
+        Date.now(),
+        this.freshness?.conjunction_screening ?? null,
+      );
       scopeEl.textContent = filtered.length === events.length
         ? baseScope
         : `${baseScope} Filtered view: ${filtered.length} of ${events.length} loaded events match.`;
@@ -970,7 +997,18 @@ export class Dashboard {
 
     const context = describeEventContext(event);
     const contextEl = document.querySelector("#event-context");
-    if (contextEl) contextEl.textContent = context.note;
+    if (contextEl) {
+      const sc = this.freshness?.conjunction_screening;
+      let provenanceNote = "";
+      if (sc?.status === "FAILED") {
+        provenanceNote = " Latest screening run failed; this alert belongs to the prior stored screening snapshot.";
+      } else if (sc?.status === "STALE_CATALOGUE_MISMATCH" || sc?.catalogue_matches_screening === false) {
+        provenanceNote = " Screened against a prior orbital catalogue snapshot; current catalogue epochs may be newer than this event's TCA.";
+      } else if (sc?.status === "HISTORICAL_WINDOW") {
+        provenanceNote = " Screening window has passed; re-screen to inspect forward crossings.";
+      }
+      contextEl.textContent = `${context.note}${provenanceNote}`;
+    }
     const investigate = document.querySelector("#investigate-in-retasking");
     if (investigate) investigate.hidden = !context.retaskingSupported;
 
