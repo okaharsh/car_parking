@@ -56,10 +56,17 @@ def _rng(*parts: Any) -> np.random.Generator:
     return np.random.default_rng([zlib.crc32(str(p).encode()) for p in parts])
 
 
-def select_geometries(count: int = 8) -> list[dict[str, Any]]:
+def select_geometries(
+    count: int = 8,
+    *,
+    events_path: Path | None = None,
+    catalogue_path: Path | None = None,
+) -> list[dict[str, Any]]:
     """Stored crossing events spread evenly over relative speed. Read-only."""
-    events = json.loads((_DATA / "conjunction_events.json").read_text(encoding="utf-8"))["events"]
-    catalogue = json.loads((_DATA / "omm_catalogue.json").read_text(encoding="utf-8"))
+    ev_file = events_path or (_DATA / "conjunction_events.json")
+    cat_file = catalogue_path or (_DATA / "omm_catalogue.json")
+    events = json.loads(ev_file.read_text(encoding="utf-8"))["events"]
+    catalogue = json.loads(cat_file.read_text(encoding="utf-8"))
     records = {int(r["NORAD_CAT_ID"]): r for r in catalogue}
     events = sorted(
         events,
@@ -222,9 +229,16 @@ def evaluate_strategies(trial: dict[str, Any], seed: int, condition: dict[str, A
     return rows
 
 
-def run_trial(geometry_index: int, seed: int, condition_name: str) -> list[dict[str, Any]]:
+def run_trial(
+    geometry_index: int,
+    seed: int,
+    condition_name: str,
+    *,
+    geometries: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     condition = CONDITIONS[condition_name]
-    trial = build_trial(select_geometries()[geometry_index], seed, condition)
+    geom_list = geometries if geometries is not None else select_geometries()
+    trial = build_trial(geom_list[geometry_index], seed, condition)
     return [{**row, "condition": condition_name} for row in evaluate_strategies(trial, seed, condition)]
 
 

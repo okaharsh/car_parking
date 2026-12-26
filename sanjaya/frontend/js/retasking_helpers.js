@@ -352,19 +352,86 @@ function eventObjectMatchesSearch(obj, query) {
   return fields.some((val) => val !== null && val !== undefined && String(val).toLowerCase().includes(query));
 }
 
+function parseConjunctionUtcMs(value) {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const hasZone = /([Zz]|[+-]\d{2}:\d{2})$/.test(trimmed);
+  const ms = Date.parse(hasZone ? trimmed : `${trimmed}Z`);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function classifyConjunctionEventTemporal(event, nowMs = Date.now()) {
+  const refMs = Number.isFinite(Number(nowMs)) ? Number(nowMs) : Date.now();
+  const tcaMs = parseConjunctionUtcMs(event?.tca_utc);
+  // Strict inequality: upcoming alerts must have TCA strictly later than reference UTC.
+  const isUpcoming = tcaMs !== null && tcaMs > refMs;
+  const isHistorical = !isUpcoming;
+
+  let maxAgeHours = null;
+  let storedWorst = null;
+  for (const obj of [event?.object_a, event?.object_b]) {
+    if (!obj || typeof obj !== "object") continue;
+    const epMs = parseConjunctionUtcMs(obj.epoch ?? obj.EPOCH);
+    if (epMs !== null) {
+      const ageH = Math.max(0, (refMs - epMs) / 3600000);
+      if (maxAgeHours === null || ageH > maxAgeHours) maxAgeHours = ageH;
+    }
+    const rawLbl = String(obj.data_freshness ?? obj.DATA_FRESHNESS ?? "").trim().toUpperCase();
+    if (rawLbl === "STALE") storedWorst = "STALE";
+    else if (rawLbl === "AGING" && storedWorst !== "STALE") storedWorst = "AGING";
+    else if (rawLbl === "FRESH" && !storedWorst) storedWorst = "FRESH";
+  }
+
+  let elementsFreshness = "UNKNOWN";
+  if (maxAgeHours !== null) {
+    if (maxAgeHours >= 48.0) elementsFreshness = "STALE";
+    else if (maxAgeHours >= 24.0) elementsFreshness = "AGING";
+    else elementsFreshness = "FRESH";
+  } else if (storedWorst) {
+    elementsFreshness = storedWorst;
+  } else if (event?.pair_elements_freshness) {
+    elementsFreshness = String(event.pair_elements_freshness).toUpperCase();
+  }
+
+  return {
+    tcaMs,
+    referenceMs: refMs,
+    isUpcoming,
+    isHistorical,
+    status: isUpcoming ? "UPCOMING" : "HISTORICAL",
+    elementsFreshness,
+    elementsStale: elementsFreshness === "STALE" || Boolean(event?.elements_stale),
+  };
+}
+
 export function filterAndSortConjunctionEvents(
   events,
-  { band = "all", sortBy = "miss", search = "", retaskingOnly = false } = {},
+  {
+    band = "all",
+    sortBy = "miss",
+    search = "",
+    retaskingOnly = false,
+    temporal = "all",
+    nowMs = Date.now(),
+  } = {},
 ) {
   if (!Array.isArray(events)) return [];
 
   const bandNorm = String(band ?? "all").trim().toLowerCase() || "all";
   const sortNorm = String(sortBy ?? "miss").trim().toLowerCase() || "miss";
   const searchNorm = String(search ?? "").trim().toLowerCase();
+  const temporalNorm = String(temporal ?? "all").trim().toLowerCase() || "all";
   const onlyRetasking = Boolean(retaskingOnly) || bandNorm === "retasking";
 
   const filtered = events.filter((event) => {
     if (!event || typeof event !== "object") return false;
+    if (temporalNorm === "upcoming" || temporalNorm === "historical") {
+      const temp = classifyConjunctionEventTemporal(event, nowMs);
+      if (temporalNorm === "upcoming" && !temp.isUpcoming) return false;
+      if (temporalNorm === "historical" && temp.isUpcoming) return false;
+    }
     if (onlyRetasking && !event.retasking_supported) return false;
     if (!onlyRetasking && bandNorm !== "all") {
       const riskText = String(event.risk_band ?? "").toLowerCase();

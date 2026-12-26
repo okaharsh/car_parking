@@ -37,6 +37,9 @@ export function createPeriodicStateSyncHandler({
     if (res?.server_utc && typeof onClockOffset === "function") {
       onClockOffset(new Date(res.server_utc).getTime() - Date.now());
     }
+    if (res?.server_utc) {
+      dashboard?.setClockOffset?.(new Date(res.server_utc).getTime() - Date.now());
+    }
     const nextFreshness = res?.freshness || null;
     const screeningChanged = Boolean(
       nextFreshness && prevFreshness && (
@@ -298,6 +301,7 @@ async function initialize() {
     if (loadingTitle) loadingTitle.textContent = "Plotting orbital telemetry";
     if (fallbackBanner) fallbackBanner.hidden = !modelResult.usedFallback;
 
+    dashboard.setClockOffset?.(clockOffsetMs);
     dashboard.setData(data.catalogue, data.positions, data.events);
     dashboard.setFreshness(data.freshness);
     dashboard.setBackendAvailable?.(backendApiAvailable);

@@ -482,9 +482,9 @@ def _refine_interval_tca_precise(
 
 
 def _epoch_freshness_label(age_hours: float) -> str:
-    if age_hours <= 24.0:
+    if age_hours < 24.0:
         return "FRESH"
-    if age_hours <= 48.0:
+    if age_hours < 48.0:
         return "AGING"
     return "STALE"
 
@@ -725,6 +725,13 @@ def screen_full_catalogue(
     oldest_epoch = min(all_epochs).isoformat().replace("+00:00", "Z") if all_epochs else None
     newest_epoch = max(all_epochs).isoformat().replace("+00:00", "Z") if all_epochs else None
     data_age_hours = max(0.0, (start_utc - min(all_epochs)).total_seconds()) / 3600.0 if all_epochs else None
+    newest_age_hours = max(0.0, (start_utc - max(all_epochs)).total_seconds()) / 3600.0 if all_epochs else None
+    elements_freshness_status = (
+        _epoch_freshness_label(newest_age_hours) if newest_age_hours is not None else "UNKNOWN"
+    )
+    stale_object_count = sum(
+        1 for ep in all_epochs if max(0.0, (start_utc - ep).total_seconds()) / 3600.0 >= 48.0
+    )
     demo_target = {int(demo_pair_norads[0]), int(demo_pair_norads[1])}
     demo_included = any(
         {e["object_a"]["norad_cat_id"], e["object_b"]["norad_cat_id"]} == demo_target
@@ -734,6 +741,7 @@ def screen_full_catalogue(
     metadata: dict[str, Any] = {
         "generation_timestamp": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "screening_scope": "FULL_CATALOGUE",
+        "screening_reference_utc": start_utc.isoformat().replace("+00:00", "Z"),
         "window_start_utc": start_utc.isoformat().replace("+00:00", "Z"),
         "window_end_utc": end_utc.isoformat().replace("+00:00", "Z"),
         "screening_method": "vectorized SGP4 + cKDTree + speed-aware linear bound + bounded TCA minimization",
@@ -763,8 +771,13 @@ def screen_full_catalogue(
         "demo_pair_included": demo_included,
         "runtime_seconds": round(elapsed, 4),
         "input_data_age_hours": round(data_age_hours, 4) if data_age_hours is not None else None,
+        "newest_input_age_hours": round(newest_age_hours, 4) if newest_age_hours is not None else None,
+        "elements_freshness": elements_freshness_status,
+        "elements_stale": bool(newest_age_hours is not None and newest_age_hours >= 48.0),
+        "stale_object_count": stale_object_count,
         "oldest_input_epoch": oldest_epoch,
         "newest_input_epoch": newest_epoch,
+        "past_event_filtering": "Upcoming conjunction alerts require tca_utc strictly later than current reference UTC.",
         "collision_probability": "unavailable: OMM data provides no covariance",
         "risk_bands": "prototype miss-distance categories only; not collision probability",
         "provenance": {
@@ -812,6 +825,9 @@ def _build_event_payload(
     age_b = max(0.0, (start_utc - epoch_b).total_seconds()) / 3600.0
     tca_age_a = max(0.0, (tca - epoch_a).total_seconds()) / 3600.0
     tca_age_b = max(0.0, (tca - epoch_b).total_seconds()) / 3600.0
+    fresh_a = _epoch_freshness_label(age_a)
+    fresh_b = _epoch_freshness_label(age_b)
+    pair_freshness = "STALE" if "STALE" in (fresh_a, fresh_b) else "AGING" if "AGING" in (fresh_a, fresh_b) else "FRESH"
     supports_retasking = {norad_a, norad_b} == {int(demo_pair_norads[0]), int(demo_pair_norads[1])}
     return {
         "object_a": {
@@ -819,16 +835,20 @@ def _build_event_payload(
             "norad_cat_id": norad_a,
             "object_id": str(rec_a["OBJECT_ID"]),
             "epoch": epoch_a.isoformat().replace("+00:00", "Z"),
-            "data_freshness": _epoch_freshness_label(age_a),
+            "data_freshness": fresh_a,
         },
         "object_b": {
             "object_name": str(rec_b["OBJECT_NAME"]),
             "norad_cat_id": norad_b,
             "object_id": str(rec_b["OBJECT_ID"]),
             "epoch": epoch_b.isoformat().replace("+00:00", "Z"),
-            "data_freshness": _epoch_freshness_label(age_b),
+            "data_freshness": fresh_b,
         },
         "tca_utc": tca.isoformat().replace("+00:00", "Z"),
+        "screening_reference_utc": start_utc.isoformat().replace("+00:00", "Z"),
+        "temporal_status_at_screening": "UPCOMING" if tca > start_utc else "AT_OR_BEFORE_REFERENCE",
+        "elements_freshness": pair_freshness,
+        "elements_stale": pair_freshness == "STALE",
         # True when the smallest separation sits on the window boundary: the real
         # closest approach may then lie outside the screened window.
         "tca_at_window_edge": min((tca - start_utc).total_seconds(), (end_utc - tca).total_seconds()) <= 0.01,

@@ -1,0 +1,322 @@
+{
+  "metadata": {
+    "generation_timestamp": "2026-12-09T13:31:41.480493Z",
+    "screening_scope": "FULL_CATALOGUE",
+    "window_start_utc": "2026-12-09T13:31:19.360036Z",
+    "window_end_utc": "2026-12-09T17:31:19.360036Z",
+    "screening_method": "vectorized SGP4 + cKDTree + speed-aware linear bound + bounded TCA minimization",
+    "prediction_window_hours": 4.0,
+    "time_step_seconds": 10.0,
+    "miss_distance_threshold_km": 10.0,
+    "min_relative_velocity_km_s": 1.0,
+    "filtering_rule": "Pairs with relative speed below 1.0 km/s at closest approach are listed separately from fast crossings. These slow encounters include docked and formation-flying objects, but speed alone cannot tell them apart from a genuine slow approach.",
+    "coordinate_frame": "TEME",
+    "position_units": "kilometres",
+    "velocity_units": "kilometres per second",
+    "catalogue_count": 3114,
+    "unique_valid_objects": 3114,
+    "duplicate_records_skipped": 0,
+    "objects_screened": 3114,
+    "excluded_propagation_count": 0,
+    "candidate_pairs": 779,
+    "broad_candidate_intervals": 971,
+    "refinement_count": 971,
+    "event_count": 527,
+    "co_flying_filtered_count": 57,
+    "demo_pair_norads": [
+      30802,
+      33741
+    ],
+    "demo_pair_included": false,
+    "runtime_seconds": 6.7691,
+    "input_data_age_hours": 758.4167,
+    "oldest_input_epoch": "2026-11-07T23:06:19.255104Z",
+    "newest_input_epoch": "2026-12-09T09:47:55.969152Z",
+    "collision_probability": "unavailable: OMM data provides no covariance",
+    "risk_bands": "prototype miss-distance categories only; not collision probability",
+    "sgp4_initialization_errors": [],
+    "sgp4_propagation_errors": []
+  },
+  "events": [
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 30666,
+        "object_id": "1999-025APY",
+        "epoch": "2026-12-08T12:07:22.535616Z",
+        "data_freshness": "AGING"
+      },
+      "object_b": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 31294,
+        "object_id": "1999-025BPC",
+        "epoch": "2026-12-03T18:08:56.533632Z",
+        "data_freshness": "STALE"
+      },
+      "tca_utc": "2026-12-09T16:12:33.927137Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 4.144611291925419,
+      "relative_velocity_km_s": 1.0283668876366687,
+      "relative_position_teme_km": [
+        2.951321502215137,
+        -2.3891981307633614,
+        1.6610949532387167
+      ],
+      "risk_band": "PROTOTYPE_MEDIUM_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 20,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 28.086,
+        "object_b": 142.06
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "ONEWEB-0222",
+        "norad_cat_id": 48775,
+        "object_id": "2021-045J",
+        "epoch": "2026-12-08T16:13:17.277888Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "ONEWEB-0670",
+        "norad_cat_id": 55829,
+        "object_id": "2023-029AK",
+        "epoch": "2026-12-09T04:59:48.169824Z",
+        "data_freshness": "FRESH"
+      },
+      "tca_utc": "2026-12-09T15:29:50.701269Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 6.187978062934923,
+      "relative_velocity_km_s": 3.7997101584043795,
+      "relative_position_teme_km": [
+        -2.416635024973459,
+        -4.386663403348649,
+        3.6342993615216983
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 11,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 23.276,
+        "object_b": 10.501
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "ONEWEB-0302",
+        "norad_cat_id": 49091,
+        "object_id": "2021-075S",
+        "epoch": "2026-12-09T04:35:40.924896Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "ONEWEB-0438",
+        "norad_cat_id": 51634,
+        "object_id": "2022-012N",
+        "epoch": "2026-12-09T00:55:09.404256Z",
+        "data_freshness": "FRESH"
+      },
+      "tca_utc": "2026-12-09T16:56:56.684346Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 8.360323637049374,
+      "relative_velocity_km_s": 5.599689130467709,
+      "relative_position_teme_km": [
+        3.2237027743468047,
+        -0.9281833149627801,
+        7.657756033767328
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 8,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 12.354,
+        "object_b": 16.03
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 38493,
+        "object_id": "1999-025ESC",
+        "epoch": "2026-12-09T02:37:50.414592Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "ONEWEB-0592",
+        "norad_cat_id": 54658,
+        "object_id": "2022-166S",
+        "epoch": "2026-12-08T15:24:04.218336Z",
+        "data_freshness": "FRESH"
+      },
+      "tca_utc": "2026-12-09T14:30:49.492002Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 6.926718759140216,
+      "relative_velocity_km_s": 8.95097249798658,
+      "relative_position_teme_km": [
+        2.408623705653781,
+        6.216559112903838,
+        1.8794566790857061
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 14,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 11.883,
+        "object_b": 23.113
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 30247,
+        "object_id": "1999-025XG",
+        "epoch": "2026-12-09T05:29:57.270048Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 30677,
+        "object_id": "1999-025AQK",
+        "epoch": "2026-12-08T01:51:51.710976Z",
+        "data_freshness": "AGING"
+      },
+      "tca_utc": "2026-12-09T16:34:14.625471Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 6.574228703779155,
+      "relative_velocity_km_s": 12.893959167604894,
+      "relative_position_teme_km": [
+        -1.4893846249015041,
+        3.500878760188698,
+        -5.361535637777706
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 8,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 11.071,
+        "object_b": 38.706
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 30707,
+        "object_id": "1999-025ARR",
+        "epoch": "2026-12-09T04:56:05.455680Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 31384,
+        "object_id": "1999-025BSQ",
+        "epoch": "2026-12-08T18:34:38.699328Z",
+        "data_freshness": "FRESH"
+      },
+      "tca_utc": "2026-12-09T13:44:42.054767Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 5.094613718238537,
+      "relative_velocity_km_s": 14.256935737067703,
+      "relative_position_teme_km": [
+        -0.361226697738374,
+        -2.3979092741196837,
+        4.480472667475624
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 23,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 8.81,
+        "object_b": 19.168
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 31250,
+        "object_id": "1999-025BMG",
+        "epoch": "2026-12-08T11:12:25.849440Z",
+        "data_freshness": "AGING"
+      },
+      "object_b": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 31372,
+        "object_id": "1999-025BSC",
+        "epoch": "2026-12-08T07:07:27.780384Z",
+        "data_freshness": "AGING"
+      },
+      "tca_utc": "2026-12-09T16:05:20.236580Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 7.002550185826791,
+      "relative_velocity_km_s": 14.614774976487356,
+      "relative_position_teme_km": [
+        -0.1677943815020626,
+        -7.0005015484330215,
+        -0.0230699143048696
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 10,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 28.882,
+        "object_b": 32.965
+      }
+    },
+    {
+      "object_a": {
+        "object_name": "FENGYUN 1C DEB",
+        "norad_cat_id": 30984,
+        "object_id": "1999-025BCA",
+        "epoch": "2026-12-09T01:09:54.430560Z",
+        "data_freshness": "FRESH"
+      },
+      "object_b": {
+        "object_name": "IRIDIUM 33 DEB",
+        "norad_cat_id": 34926,
+        "object_id": "1997-051NF",
+        "epoch": "2026-12-09T01:09:33.977952Z",
+        "data_freshness": "FRESH"
+      },
+      "tca_utc": "2026-12-09T16:01:49.322775Z",
+      "tca_at_window_edge": false,
+      "miss_distance_km": 8.824934368659823,
+      "relative_velocity_km_s": 15.12760220245295,
+      "relative_position_teme_km": [
+        2.396318955562492,
+        -8.445055292800134,
+        -0.9045237287731425
+      ],
+      "risk_band": "PROTOTYPE_LOW_ALERT",
+      "encounter_type": "FAST_CROSSING",
+      "retasking_supported": false,
+      "screening_method": "vectorized SGP4 + cKDTree + bounded TCA minimization",
+      "refinement_iterations": 13,
+      "collision_probability": "unavailable: OMM data provides no covariance",
+      "input_data_age_hours": {
+        "object_a": 14.865,
+        "object_b": 14.871
+      }
+    }
+  ]
+}

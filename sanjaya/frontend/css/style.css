@@ -772,6 +772,12 @@ button { cursor: pointer; }
 .risk.tone-low { color: var(--cyan-bright); border-color: rgba(104, 212, 223, 0.35); }
 .risk.tone-medium { color: var(--amber); border-color: rgba(215, 181, 110, 0.4); }
 .risk.tone-high { color: var(--red); border-color: rgba(217, 134, 134, 0.45); }
+.tca-state-row { display:flex;flex-wrap:wrap;gap:4px;margin-top:3px }
+.tca-state { display:inline-block;padding:1px 5px;border:1px solid var(--line);font-family:var(--mono);font-size:6.5px;letter-spacing:.04em }
+.tca-state.upcoming { color:var(--cyan-bright);border-color:rgba(104,212,223,.35) }
+.tca-state.historical { color:var(--muted);border-color:rgba(158,176,194,.3);opacity:.85 }
+.tca-state.stale-elem { color:var(--amber);border-color:rgba(215,181,110,.4) }
+tr.historical-row td { opacity:.82 }
 
 #zoom-in, #zoom-out { font-family: var(--mono); font-size: 15px; line-height: 1; }
 .globe-tooltip { position:absolute; z-index:30; pointer-events:none; transform:translate(12px,-50%); border:1px solid var(--line-strong); background:rgba(5,10,16,.96); padding:7px 9px; color:var(--text); font-family:var(--mono); font-size:8px; box-shadow:0 12px 28px rgba(0,0,0,.28); }

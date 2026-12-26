@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -10,10 +11,15 @@ import pytest
 from backend.retasking import closed_loop as cl
 from backend.retasking.scenario import propagate_cowell_j2
 
+CLOSED_LOOP_FIXTURE = Path(__file__).parent / "fixtures" / "closed_loop_20261209"
+
 
 @pytest.fixture(scope="module")
 def geometries():
-    return cl.select_geometries()
+    return cl.select_geometries(
+        events_path=CLOSED_LOOP_FIXTURE / "conjunction_events.json",
+        catalogue_path=CLOSED_LOOP_FIXTURE / "omm_catalogue.json",
+    )
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +32,13 @@ def test_geometries_are_fixed_and_span_relative_speeds(geometries):
 
     assert len(geometries) == 8
     assert speeds == sorted(speeds) and speeds[-1] - speeds[0] > 8.0
-    assert [g["name"] for g in geometries] == [g["name"] for g in cl.select_geometries()]
+    assert [g["name"] for g in geometries] == [
+        g["name"]
+        for g in cl.select_geometries(
+            events_path=CLOSED_LOOP_FIXTURE / "conjunction_events.json",
+            catalogue_path=CLOSED_LOOP_FIXTURE / "omm_catalogue.json",
+        )
+    ]
 
 
 def test_truth_miss_is_the_real_closest_approach(trial):
@@ -87,8 +99,8 @@ def test_an_unseen_pass_gives_no_observations(geometries):
 
 
 def test_trials_are_deterministic(geometries):
-    first = cl.run_trial(2, 5, "base")
-    second = cl.run_trial(2, 5, "base")
+    first = cl.run_trial(2, 5, "base", geometries=geometries)
+    second = cl.run_trial(2, 5, "base", geometries=geometries)
 
     assert first == second
 

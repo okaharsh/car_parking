@@ -7,6 +7,7 @@ import {
   parseUtcTimestampMs,
 } from "./orbit_math.js";
 import {
+  classifyConjunctionEventTemporal,
   filterAndSortConjunctionEvents,
   formatN2YOComparisonSummary,
 } from "./retasking_helpers.js";
@@ -51,15 +52,40 @@ export function formatNumber(value, digits = 3) {
 
 const EVENT_ROW_LIMIT = 100;
 
-export function describeScreeningScope(metadata, shownCount, nowMs = Date.now(), screeningStatus = null) {
+export function describeScreeningScope(
+  metadata,
+  shownCount,
+  nowMs = Date.now(),
+  screeningStatus = null,
+  temporalSummary = null,
+) {
   if (metadata?.screening_scope !== "FULL_CATALOGUE") {
     return "Screening scope not recorded in this event file.";
   }
   const minute = (value) => String(value).slice(0, 16).replace("T", " ");
-  const past = Date.parse(metadata.window_end_utc) < nowMs ? " (this window has passed)" : "";
-  let text = `${metadata.objects_screened} objects screened, ${minute(metadata.window_start_utc)} to ${minute(metadata.window_end_utc)} UTC${past}. `
+  const startMs = Date.parse(metadata.window_start_utc);
+  const endMs = Date.parse(metadata.window_end_utc);
+  const wholePast = Number.isFinite(endMs) && endMs < nowMs;
+  const partialElapsed = !wholePast && Number.isFinite(startMs) && startMs < nowMs
+    && (Number(temporalSummary?.historicalCount || 0) > 0 || Boolean(screeningStatus?.partial_elapsed_window));
+
+  let windowNote = "";
+  if (wholePast) {
+    windowNote = " (this window has passed)";
+  } else if (partialElapsed) {
+    const histCount = Number(temporalSummary?.historicalCount ?? screeningStatus?.elapsed_event_count ?? 0);
+    windowNote = histCount > 0
+      ? ` (partial window elapsed; ${histCount} historical crossing(s) with TCA <= now UTC)`
+      : " (partial window elapsed)";
+  }
+
+  let text = `${metadata.objects_screened} objects screened, ${minute(metadata.window_start_utc)} to ${minute(metadata.window_end_utc)} UTC${windowNote}. `
     + `Showing the closest ${shownCount} of ${metadata.event_count} fast crossings. `
     + `${metadata.co_flying_filtered_count} slow pairs (below 1 km/s) are not listed.`;
+
+  if (temporalSummary?.temporalFilter === "upcoming" && Number(temporalSummary?.historicalCount || 0) > 0) {
+    text += ` Upcoming filter excludes ${temporalSummary.historicalCount} past crossing(s).`;
+  }
 
   const status = screeningStatus?.status ? String(screeningStatus.status).toUpperCase() : "";
   if (status === "FAILED") {
@@ -70,6 +96,10 @@ export function describeScreeningScope(metadata, shownCount, nowMs = Date.now(),
     || screeningStatus?.catalogue_matches_screening === false
   ) {
     text += " Warning: Results were screened against a prior catalogue snapshot; refresh or re-screen to compute current crossings.";
+  }
+
+  if (screeningStatus?.elements_stale === true) {
+    text += " Notice: underlying orbital elements are STALE (>= 48h); recent screening does not make orbit elements fresh.";
   }
   return text;
 }
@@ -161,7 +191,9 @@ export class Dashboard {
     this.positionsByNorad = new Map();
     this.filteredObjects = [];
     this.activeFilter = "all";
-    this.eventFilters = { band: "all", sortBy: "miss", search: "" };
+    this.eventFilters = { band: "all", sortBy: "miss", search: "", temporal: "all" };
+    this.clockOffsetMs = 0;
+    this._lastTemporalSplitKey = null;
     this.backendAvailable = true;
     this.exportInFlight = false;
     this.n2yoInFlight = false;
@@ -332,6 +364,16 @@ export class Dashboard {
       });
     }
 
+    const temporalEl = document.querySelector("#events-temporal-filter");
+    if (temporalEl) {
+      if (temporalEl.value) {
+        this.eventFilters.temporal = temporalEl.value;
+      }
+      temporalEl.addEventListener("change", (event) => {
+        this.eventFilters.temporal = event.target?.value || "all";
+        this.renderEvents();
+      });
+    }
     document.querySelector("#events-band-filter")?.addEventListener("change", (event) => {
       this.eventFilters.band = event.target?.value || "all";
       this.renderEvents();
@@ -369,6 +411,19 @@ export class Dashboard {
     this.applyObjectFilter();
   }
 
+  setClockOffset(offsetMs = 0) {
+    const n = Number(offsetMs);
+    this.clockOffsetMs = Number.isFinite(n) ? n : 0;
+  }
+
+  _currentReferenceMs() {
+    const srvMs = parseUtcTimestampMs(this.freshness?.conjunction_screening?.current_utc);
+    if (srvMs != null && Math.abs(Date.now() + this.clockOffsetMs - srvMs) <= 120000) {
+      return srvMs;
+    }
+    return Date.now() + (this.clockOffsetMs || 0);
+  }
+
   updatePositionsOnly(positionData, freshness = null) {
     this.positionData = positionData;
     const validEntries = (positionData?.results || []).filter((object) => hasValidPropagatedState(object));
@@ -377,6 +432,21 @@ export class Dashboard {
     );
     document.querySelector("#propagated-count").textContent = String(this.positionsByNorad.size);
     if (freshness) this.setFreshness(freshness);
+    else this._syncTemporalRenderIfSplitChanged();
+  }
+
+  _syncTemporalRenderIfSplitChanged() {
+    const events = this.eventsData?.events;
+    if (!Array.isArray(events) || !events.length || this._lastTemporalSplitKey === null) return;
+    const nowMs = this._currentReferenceMs();
+    let up = 0;
+    for (const ev of events) {
+      if (classifyConjunctionEventTemporal(ev, nowMs).isUpcoming) up += 1;
+    }
+    const nextKey = `${up}:${events.length}`;
+    if (nextKey !== this._lastTemporalSplitKey) {
+      this.renderEvents();
+    }
   }
 
   setFreshness(freshness) {
@@ -436,10 +506,13 @@ export class Dashboard {
         screenEl.textContent = `${baseTs} (Prior catalogue)`;
       } else if (scStatus === "HISTORICAL_WINDOW") {
         screenEl.textContent = `${baseTs} (Window passed)`;
+      } else if (freshness.conjunction_screening?.elements_stale) {
+        screenEl.textContent = `${baseTs} (Stale OMM inputs)`;
       } else {
         screenEl.textContent = baseTs;
       }
     }
+    this._syncTemporalRenderIfSplitChanged();
 
     this._renderElementAge();
 
@@ -902,7 +975,20 @@ export class Dashboard {
 
   renderEvents() {
     const events = this.eventsData?.events || [];
-    const filtered = filterAndSortConjunctionEvents(events, this.eventFilters);
+    const nowMs = this._currentReferenceMs();
+    let upcomingCount = 0;
+    let historicalCount = 0;
+    for (const ev of events) {
+      if (classifyConjunctionEventTemporal(ev, nowMs).isUpcoming) upcomingCount += 1;
+      else historicalCount += 1;
+    }
+    this._lastTemporalSplitKey = `${upcomingCount}:${events.length}`;
+
+    const temporalMode = String(this.eventFilters.temporal || "all").toLowerCase();
+    const filtered = filterAndSortConjunctionEvents(events, {
+      ...this.eventFilters,
+      nowMs,
+    });
     const countEl = document.querySelector("#events-count");
     if (countEl) {
       countEl.textContent = filtered.length === events.length
@@ -915,9 +1001,13 @@ export class Dashboard {
     if (body) body.innerHTML = "";
     if (empty) {
       empty.hidden = filtered.length !== 0;
-      empty.textContent = events.length > 0 && filtered.length === 0
-        ? "No conjunction events match the current filter."
-        : "No conjunction events in the current data.";
+      if (events.length > 0 && filtered.length === 0) {
+        empty.textContent = temporalMode === "upcoming" && historicalCount > 0
+          ? `No upcoming conjunction alerts remain after the current UTC time (${historicalCount} elapsed crossing(s) in this snapshot). Select "All events" or "Historical" to inspect past crossings, or refresh for a new forward window.`
+          : "No conjunction events match the current filter.";
+      } else {
+        empty.textContent = "No conjunction events in the current data.";
+      }
     }
 
     const selectableEvents = filtered.slice(0, EVENT_ROW_LIMIT);
@@ -927,8 +1017,13 @@ export class Dashboard {
       const baseScope = describeScreeningScope(
         this.eventsData?.metadata,
         shownCount,
-        Date.now(),
+        nowMs,
         this.freshness?.conjunction_screening ?? null,
+        {
+          upcomingCount,
+          historicalCount,
+          temporalFilter: temporalMode,
+        },
       );
       scopeEl.textContent = filtered.length === events.length
         ? baseScope
@@ -942,11 +1037,19 @@ export class Dashboard {
     if (!body) return;
 
     for (const event of selectableEvents) {
+      const temp = classifyConjunctionEventTemporal(event, nowMs);
+      const temporalBadge = temp.isUpcoming
+        ? `<span class="tca-state upcoming">UPCOMING</span>`
+        : `<span class="tca-state historical">HISTORICAL</span>`;
+      const staleBadge = temp.elementsStale
+        ? ` <span class="tca-state stale-elem">STALE OMM</span>`
+        : "";
       const row = document.createElement("tr");
+      if (temp.isHistorical) row.classList.add("historical-row");
       row.dataset.ids = `${event.object_a.norad_cat_id},${event.object_b.norad_cat_id}`;
       row.innerHTML = `
         <td>${renderConjunctionPairCellHtml(event)}</td>
-        <td>${escapeHtml(formatUtc(event.tca_utc))}</td>
+        <td>${escapeHtml(formatUtc(event.tca_utc))}<div class="tca-state-row">${temporalBadge}${staleBadge}</div></td>
         <td>${formatNumber(event.miss_distance_km)} km</td>
         <td>${formatNumber(event.relative_velocity_km_s)} km/s</td>
         <td><span class="risk ${escapeHtml(event.risk_band)}">${escapeHtml(event.risk_band)}</span></td>
@@ -961,17 +1064,19 @@ export class Dashboard {
     document.querySelectorAll("#events-body tr").forEach((item) => item.classList.remove("active"));
     row.classList.add("active");
 
+    const nowMs = this._currentReferenceMs();
+    const temp = classifyConjunctionEventTemporal(event, nowMs);
     const detail = document.querySelector("#event-detail");
     detail.hidden = false;
     const objA = normalizeObjectIdentity(event?.object_a);
     const objB = normalizeObjectIdentity(event?.object_b);
     document.querySelector("#event-detail-title").textContent =
-      `${objA.name} (NORAD ${objA.norad}) ↔ ${objB.name} (NORAD ${objB.norad})`;
+      `${objA.name} (NORAD ${objA.norad}) ↔ ${objB.name} (NORAD ${objB.norad})${temp.isHistorical ? " · HISTORICAL" : ""}`;
     const identityEl = document.querySelector("#event-objects-identity");
     if (identityEl) {
       identityEl.innerHTML = renderEventIdentityHtml(event);
     }
-    document.querySelector("#event-tca").textContent = formatUtc(event.tca_utc);
+    document.querySelector("#event-tca").textContent = `${formatUtc(event.tca_utc)} (${temp.isHistorical ? "HISTORICAL" : "UPCOMING"})`;
     document.querySelector("#event-miss").textContent = `${formatNumber(event.miss_distance_km)} km`;
     document.querySelector("#event-relative").textContent = `${formatNumber(event.relative_velocity_km_s)} km/s`;
     document.querySelector("#event-risk").textContent = event.risk_band;
@@ -982,14 +1087,15 @@ export class Dashboard {
       const bandUpper = String(event.risk_band || "").toUpperCase();
       const thresholdKm = Number(this.eventsData?.metadata?.miss_threshold_km);
       const screeningLimit = Number.isFinite(thresholdKm) && thresholdKm > 0 ? formatNumber(thresholdKm, 0) : "10";
+      const sepLabel = temp.isHistorical ? "Historical/elapsed separation at TCA" : "Predicted upcoming separation";
       if (bandUpper.includes("HIGH")) {
-        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls inside the 1 km High screening threshold at ${speed} km/s relative speed.`;
+        whyEl.textContent = `Why this alert triggered: ${sepLabel} (${miss} km) falls inside the 1 km High screening threshold at ${speed} km/s relative speed.`;
       } else if (bandUpper.includes("MEDIUM")) {
-        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls inside the 5 km Medium screening threshold at ${speed} km/s relative speed.`;
+        whyEl.textContent = `Why this alert triggered: ${sepLabel} (${miss} km) falls inside the 5 km Medium screening threshold at ${speed} km/s relative speed.`;
       } else if (bandUpper.includes("LOW")) {
-        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) falls in the 5–${screeningLimit} km Low screening range (within the ${screeningLimit} km screening threshold) at ${speed} km/s relative speed.`;
+        whyEl.textContent = `Why this alert triggered: ${sepLabel} (${miss} km) falls in the 5–${screeningLimit} km Low screening range (within the ${screeningLimit} km screening threshold) at ${speed} km/s relative speed.`;
       } else {
-        whyEl.textContent = `Why this alert triggered: Predicted separation (${miss} km) sits at or inside the ${screeningLimit} km active screening threshold at ${speed} km/s relative speed.`;
+        whyEl.textContent = `Why this alert triggered: ${sepLabel} (${miss} km) sits at or inside the ${screeningLimit} km active screening threshold at ${speed} km/s relative speed.`;
       }
     }
     document.querySelector("#event-explanation").textContent =
@@ -1000,12 +1106,18 @@ export class Dashboard {
     if (contextEl) {
       const sc = this.freshness?.conjunction_screening;
       let provenanceNote = "";
+      if (temp.isHistorical) {
+        provenanceNote += " HISTORICAL EVENT: TCA already occurred relative to current UTC and is retained only for retrospective inspection.";
+      }
+      if (temp.elementsStale || sc?.elements_stale) {
+        provenanceNote += " STALE ORBITAL ELEMENTS (>= 48h old): recent screening execution does not make underlying OMM elements fresh.";
+      }
       if (sc?.status === "FAILED") {
-        provenanceNote = " Latest screening run failed; this alert belongs to the prior stored screening snapshot.";
+        provenanceNote += " Latest screening run failed; this alert belongs to the prior stored screening snapshot.";
       } else if (sc?.status === "STALE_CATALOGUE_MISMATCH" || sc?.catalogue_matches_screening === false) {
-        provenanceNote = " Screened against a prior orbital catalogue snapshot; current catalogue epochs may be newer than this event's TCA.";
-      } else if (sc?.status === "HISTORICAL_WINDOW") {
-        provenanceNote = " Screening window has passed; re-screen to inspect forward crossings.";
+        provenanceNote += " Screened against a prior orbital catalogue snapshot; current catalogue epochs may be newer than this event's TCA.";
+      } else if (sc?.status === "HISTORICAL_WINDOW" && !temp.isHistorical) {
+        provenanceNote += " Screening window has passed; re-screen to inspect forward crossings.";
       }
       contextEl.textContent = `${context.note}${provenanceNote}`;
     }

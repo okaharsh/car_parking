@@ -306,6 +306,11 @@
 
         <div id="conjunction-controls" class="conjunction-controls">
           <div class="conjunction-filters">
+            <select id="events-temporal-filter" class="conjunction-select" aria-label="Filter conjunction timeframe">
+              <option value="upcoming" selected>Upcoming alerts (TCA &gt; now)</option>
+              <option value="all">All (incl. historical)</option>
+              <option value="historical">Historical / elapsed</option>
+            </select>
             <select id="events-band-filter" class="conjunction-select" aria-label="Filter by screening band">
               <option value="all" selected>All bands</option>
               <option value="high">High (&lt; 1 km)</option>

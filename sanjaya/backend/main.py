@@ -304,11 +304,83 @@ def _event_norad_ids(event: dict[str, Any]) -> tuple[int | None, int | None]:
     return ids[0], ids[1]
 
 
+def _classify_freshness_age(age_hours: float | None) -> str:
+    if age_hours is None:
+        return "UNKNOWN"
+    if age_hours < 24.0:
+        return "FRESH"
+    if age_hours < 48.0:
+        return "AGING"
+    return "STALE"
+
+
+def _annotate_conjunction_event(
+    event: dict[str, Any],
+    reference_utc: datetime,
+) -> dict[str, Any]:
+    """Return a non-mutating view copy with strict UTC temporal status and live OMM element freshness."""
+    ref = reference_utc.astimezone(timezone.utc)
+    copy_ev = dict(event)
+    tca_dt = _parse_iso_utc(event.get("tca_utc"))
+    is_upcoming = bool(tca_dt is not None and tca_dt > ref)
+    temporal_status = "UPCOMING" if is_upcoming else "HISTORICAL"
+
+    obj_a = event.get("object_a") if isinstance(event.get("object_a"), dict) else {}
+    obj_b = event.get("object_b") if isinstance(event.get("object_b"), dict) else {}
+    live_labels: list[str] = []
+    for obj in (obj_a, obj_b):
+        ep_dt = _parse_iso_utc(obj.get("epoch"))
+        if ep_dt is not None:
+            age_h = max(0.0, (ref - ep_dt).total_seconds()) / 3600.0
+            live_labels.append(_classify_freshness_age(age_h))
+        else:
+            raw_lbl = str(obj.get("data_freshness") or "").strip().upper()
+            if raw_lbl in ("FRESH", "AGING", "STALE"):
+                live_labels.append(raw_lbl)
+
+    if "STALE" in live_labels:
+        pair_freshness = "STALE"
+    elif "AGING" in live_labels:
+        pair_freshness = "AGING"
+    elif "FRESH" in live_labels:
+        pair_freshness = "FRESH"
+    else:
+        pair_freshness = "UNKNOWN"
+
+    elements_stale = pair_freshness == "STALE"
+    alert_confidence = (
+        "REDUCED_STALE_ELEMENTS"
+        if elements_stale
+        else "AGING_ELEMENTS"
+        if pair_freshness == "AGING"
+        else "NOMINAL"
+    )
+    confidence_note = (
+        "Underlying OMM orbital elements are STALE (>= 48h old); recent screening execution does not imply fresh orbital elements."
+        if elements_stale
+        else None
+    )
+
+    copy_ev["temporal_status"] = temporal_status
+    copy_ev["is_upcoming"] = is_upcoming
+    copy_ev["is_historical"] = not is_upcoming
+    copy_ev["screening_reference_utc"] = _utc_iso(ref)
+    copy_ev["seconds_to_tca"] = round((tca_dt - ref).total_seconds(), 3) if tca_dt is not None else None
+    copy_ev["pair_elements_freshness"] = pair_freshness
+    copy_ev["elements_stale"] = elements_stale
+    copy_ev["alert_confidence"] = alert_confidence
+    if confidence_note is not None:
+        copy_ev["confidence_note"] = confidence_note
+    return copy_ev
+
+
 def _filter_conjunction_events(
     events: list[dict[str, Any]],
     params: dict[str, list[str]],
+    *,
+    now_utc: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    """Filter conjunction events by validated risk_band, retasking_only, and norad_id params."""
+    """Filter conjunction events by validated risk_band, retasking_only, norad_id, and temporal params."""
     band_filter: str | None = None
     if "risk_band" in params:
         band_filter = params["risk_band"][0].strip()
@@ -323,6 +395,13 @@ def _filter_conjunction_events(
     if "norad_id" in params:
         norad_filter = _parse_strict_pos_int(params["norad_id"][0], "norad_id", min_value=1)
 
+    temporal_filter: str | None = None
+    if "temporal" in params:
+        temporal_filter = params["temporal"][0].strip().lower()
+        if temporal_filter not in ("upcoming", "historical", "all"):
+            raise ValueError("invalid temporal: expected 'upcoming', 'historical', or 'all'")
+
+    ref_utc = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     filtered: list[dict[str, Any]] = []
     for event in events:
         if band_filter is not None:
@@ -334,6 +413,13 @@ def _filter_conjunction_events(
                 continue
         if norad_filter is not None:
             if norad_filter not in _event_norad_ids(event):
+                continue
+        if temporal_filter in ("upcoming", "historical"):
+            tca_dt = _parse_iso_utc(event.get("tca_utc"))
+            is_up = bool(tca_dt is not None and tca_dt > ref_utc)
+            if temporal_filter == "upcoming" and not is_up:
+                continue
+            if temporal_filter == "historical" and is_up:
                 continue
         filtered.append(event)
     return filtered
@@ -348,18 +434,46 @@ def _build_conjunctions_payload(
     now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
     snapshot = service.get_events_snapshot()
     screening_status = service.compute_conjunction_screening_status(now)
-    filtered = _filter_conjunction_events(snapshot["events"], params)
+    filtered = _filter_conjunction_events(snapshot["events"], params, now_utc=now)
+    annotated = [_annotate_conjunction_event(ev, now) for ev in filtered]
+
+    upcoming_events = [ev for ev in annotated if ev["is_upcoming"]]
+    historical_events = [ev for ev in annotated if not ev["is_upcoming"]]
+    explicit_temporal = params["temporal"][0].strip().lower() if "temporal" in params else None
+
+    if explicit_temporal in ("upcoming", "historical", "all"):
+        selected = annotated
+        effective_temporal = explicit_temporal
+        showing_historical_fallback = bool(explicit_temporal != "upcoming" and len(historical_events) > 0 and len(upcoming_events) == 0)
+    elif upcoming_events:
+        # Mixed/active window: upcoming alerts must strictly satisfy tca_utc > current reference UTC.
+        selected = upcoming_events
+        effective_temporal = "upcoming"
+        showing_historical_fallback = False
+    else:
+        # Retrospective-only snapshot: preserve for inspection/audit clearly tagged as HISTORICAL.
+        selected = annotated
+        effective_temporal = "historical_only"
+        showing_historical_fallback = bool(annotated)
 
     limit: int | None = None
     if "limit" in params:
         limit = _parse_strict_pos_int(params["limit"][0], "limit", min_value=1, max_value=500)
 
-    returned = filtered[:limit] if limit is not None else filtered
+    returned = selected[:limit] if limit is not None else selected
     ev_meta = snapshot["metadata"] if isinstance(snapshot["metadata"], dict) else {}
     return {
         "generated_utc": _utc_iso(now),
+        "current_utc": _utc_iso(now),
+        "screening_reference_utc": _utc_iso(now),
         "screening_timestamp": ev_meta.get("generation_timestamp"),
-        "historical": bool(screening_status.get("historical_window")),
+        "historical": bool(screening_status.get("historical_window") or (len(selected) > 0 and not upcoming_events)),
+        "showing_historical_fallback": showing_historical_fallback,
+        "temporal_filter": effective_temporal,
+        "temporal_validity_rule": "Upcoming conjunction alerts require tca_utc strictly later than current reference UTC.",
+        "upcoming_event_count": len(upcoming_events),
+        "historical_event_count": len(historical_events),
+        "historical_events_excluded_count": max(0, len(annotated) - len(selected)),
         "stale_against_catalogue": not bool(screening_status.get("catalogue_matches_screening")),
         "conjunction_screening": screening_status,
         "provenance": {
@@ -369,7 +483,7 @@ def _build_conjunctions_payload(
         "collision_probability_valid": False,
         "autonomous_collision_avoidance": False,
         "metadata": snapshot["metadata"],
-        "total_events": len(filtered),
+        "total_events": len(selected),
         "returned_events": len(returned),
         "events": returned,
     }
@@ -583,11 +697,12 @@ class SanjayaService:
         commit_info["conjunction_screening"] = screen_res
 
     def compute_conjunction_screening_status(self, now_utc: datetime | None = None) -> dict[str, Any]:
-        """Compute explicit provenance, generation-match, historical-window, and failure status for screening."""
+        """Compute explicit provenance, generation-match, temporal validity, element freshness, and failure status."""
         now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
         with self._lock:
             ev_meta = dict(self.events_data.get("metadata") or {})
-            ev_count = len(self.events_data.get("events") or [])
+            ev_list = list(self.events_data.get("events") or [])
+            ev_count = len(ev_list)
             cat_len = len(self.catalogue)
             cat_gen = self._catalogue_generation
             cat_sig = self._catalogue_signature
@@ -612,8 +727,55 @@ class SanjayaService:
             )
             catalogue_matches = bool(count_matches and epoch_matches)
 
+        upcoming_count = 0
+        elapsed_count = 0
+        stale_pair_count = 0
+        for ev in ev_list:
+            ann = _annotate_conjunction_event(ev, now)
+            if ann["is_upcoming"]:
+                upcoming_count += 1
+            else:
+                elapsed_count += 1
+            if ann["elements_stale"]:
+                stale_pair_count += 1
+
+        window_start_dt = _parse_iso_utc(ev_meta.get("window_start_utc"))
         window_end_dt = _parse_iso_utc(ev_meta.get("window_end_utc"))
-        historical_window = bool(window_end_dt is not None and window_end_dt < now)
+        historical_window = bool(
+            (window_end_dt is not None and window_end_dt < now)
+            or (ev_count > 0 and upcoming_count == 0 and window_end_dt is None)
+        )
+        partial_elapsed_window = bool(
+            not historical_window
+            and window_start_dt is not None
+            and window_start_dt < now
+            and elapsed_count > 0
+        )
+
+        cat_newest_dt = _parse_iso_utc(latest_epoch_iso)
+        element_age_hours = (
+            max(0.0, (now - cat_newest_dt).total_seconds()) / 3600.0
+            if cat_newest_dt is not None
+            else None
+        )
+        elements_freshness = _classify_freshness_age(element_age_hours)
+        elements_stale = bool(
+            (element_age_hours is not None and element_age_hours >= 48.0)
+            or (ev_count > 0 and upcoming_count > 0 and stale_pair_count == upcoming_count)
+        )
+        confidence_warnings: list[str] = []
+        if elements_stale:
+            confidence_warnings.append(
+                "Underlying orbital elements are STALE (>= 48h old); recent screening execution does not imply fresh orbit data."
+            )
+        elif stale_pair_count > 0:
+            confidence_warnings.append(
+                f"{stale_pair_count} conjunction pair(s) rely on STALE OMM orbital elements (>= 48h old)."
+            )
+        if partial_elapsed_window:
+            confidence_warnings.append(
+                f"{elapsed_count} historical event(s) with TCA <= current UTC have elapsed since window start."
+            )
 
         failed_for_current = (
             last_outcome.get("status") == "FAILED"
@@ -632,6 +794,8 @@ class SanjayaService:
 
         return {
             "status": status,
+            "current_utc": _utc_iso(now),
+            "screening_reference_utc": ev_meta.get("window_start_utc") or gen_ts,
             "last_successful_utc": gen_ts,
             "last_attempt_utc": last_outcome.get("last_attempt_utc") or gen_ts,
             "last_error": last_outcome.get("last_error") if failed_for_current else None,
@@ -641,15 +805,30 @@ class SanjayaService:
             "screened_catalogue_signature": screened_sig,
             "catalogue_matches_screening": catalogue_matches,
             "historical_window": historical_window,
+            "partial_elapsed_window": partial_elapsed_window,
+            "upcoming_event_count": upcoming_count,
+            "elapsed_event_count": elapsed_count,
+            "stale_pair_count": stale_pair_count,
+            "elements_freshness": elements_freshness,
+            "elements_stale": elements_stale,
+            "confidence_warning": " ".join(confidence_warnings) if confidence_warnings else None,
             "window_start_utc": ev_meta.get("window_start_utc"),
             "window_end_utc": ev_meta.get("window_end_utc"),
             "objects_screened": ev_meta.get("objects_screened"),
             "event_count": ev_meta.get("event_count", ev_count),
         }
 
-    def _screening_needs_sync(self) -> bool:
-        status = self.compute_conjunction_screening_status()
-        return not bool(status.get("catalogue_matches_screening"))
+    def _screening_needs_sync(self, now_utc: datetime | None = None) -> bool:
+        now = (now_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        status = self.compute_conjunction_screening_status(now)
+        if not bool(status.get("catalogue_matches_screening")):
+            return True
+        if bool(status.get("historical_window")) or int(status.get("elapsed_event_count") or 0) > 0:
+            return True
+        win_start = _parse_iso_utc(status.get("window_start_utc"))
+        if win_start is not None and (now - win_start).total_seconds() >= 900.0:
+            return True
+        return False
 
     def run_conjunction_screening(
         self,
@@ -1048,7 +1227,7 @@ class SanjayaService:
             if (
                 run_screening
                 and live_res.get("status") not in ("FAILED_PRESERVED_LKG", "SKIPPED_LOCKED", "ERROR")
-                and self._screening_needs_sync()
+                and self._screening_needs_sync(now)
             ):
                 screening_out = self.run_conjunction_screening(now_utc=now)
 
@@ -1103,13 +1282,23 @@ class SanjayaService:
         freshness = self.compute_freshness(now)
         with self._lock:
             catalogue_copy = list(self.catalogue)
-            events_copy = dict(self.events_data)
+            raw_meta = dict(self.events_data.get("metadata") or {})
+            raw_events = list(self.events_data.get("events") or [])
+        annotated_events = [_annotate_conjunction_event(ev, now) for ev in raw_events]
+        upcoming_count = sum(1 for ev in annotated_events if ev["is_upcoming"])
+        historical_count = len(annotated_events) - upcoming_count
+        raw_meta["current_utc"] = _utc_iso(now)
+        raw_meta["upcoming_event_count"] = upcoming_count
+        raw_meta["historical_event_count"] = historical_count
         return {
             "server_utc": _utc_iso(now),
             "freshness": freshness,
             "catalogue": catalogue_copy,
             "positions": positions,
-            "events": events_copy,
+            "events": {
+                "metadata": raw_meta,
+                "events": annotated_events,
+            },
         }
 
     def get_events_snapshot(self) -> dict[str, Any]:
