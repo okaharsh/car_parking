@@ -78,7 +78,7 @@ def _seed_store_paths(
     anchor_now: datetime | None = None,
 ) -> tuple[Path, Path, Path, Path]:
     anchor = anchor_now or BASE_NOW
-    ep = initial_epoch or (anchor - timedelta(hours=30))
+    ep = initial_epoch or (anchor - timedelta(hours=54))
     seed_rec = _sample_omm(25544, "ISS (ZARYA)", epoch_dt=ep)
     cat_path = tmp_path / "omm_catalogue.json"
     meta_path = tmp_path / "omm_metadata.json"
@@ -191,7 +191,7 @@ def test_celestrak_min_interval_enforced_against_short_env(monkeypatch: pytest.M
 
 
 def test_overdue_startup_catchup_triggers_once_without_flooding(tmp_path: Path) -> None:
-    db_path, cat_path, meta_path, _ = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    db_path, cat_path, meta_path, _ = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=60))
     clock = [BASE_NOW]
     prov = _ScriptedProvider()
     prov.handler = lambda kind, target, now=None: ProviderFetchResult(
@@ -274,7 +274,7 @@ def test_recurring_tick_updates_sqlite_and_syncs_object_catalogue(tmp_path: Path
 
 
 def test_scheduler_commit_updates_api_status_and_state(tmp_path: Path) -> None:
-    db_path, cat_path, meta_path, ev_path = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    db_path, cat_path, meta_path, ev_path = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=60))
     new_epoch = BASE_NOW - timedelta(hours=2)
     prov = _ScriptedProvider()
     prov.handler = lambda kind, target, now=None: ProviderFetchResult(
@@ -492,7 +492,7 @@ def test_repeated_failures_pause_after_max_retries_and_recover(tmp_path: Path) -
 
 
 def test_http_403_and_retry_after_set_cooldown_and_preserve_lkg(tmp_path: Path) -> None:
-    db_path, cat_path, meta_path, _ = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=30))
+    db_path, cat_path, meta_path, _ = _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=54))
     clock = [BASE_NOW]
     prov = _ScriptedProvider()
     prov.handler = lambda *a, **kw: ProviderFetchResult(
@@ -533,7 +533,7 @@ def test_http_403_and_retry_after_set_cooldown_and_preserve_lkg(tmp_path: Path) 
 
 
 def test_unchanged_epoch_updates_fetch_timestamp_not_element_update(tmp_path: Path) -> None:
-    old_ep = BASE_NOW - timedelta(hours=30)
+    old_ep = BASE_NOW - timedelta(hours=54)
     db_path, cat_path, meta_path, _ = _seed_store_paths(tmp_path, initial_epoch=old_ep)
     clock = [BASE_NOW]
     prov = _ScriptedProvider()
@@ -568,7 +568,7 @@ def test_unchanged_epoch_updates_fetch_timestamp_not_element_update(tmp_path: Pa
     assert st["freshness_distribution"]["fresh"] == 0
     # Epoch itself stayed old_ep (was NEVER overwritten with fetch timestamp)
     rec = live.store.get_satellite(25544)
-    assert rec["EPOCH"].startswith("2026-12-24T06:00:00")
+    assert rec["EPOCH"].startswith("2026-12-23T06:00:00")
 
 
 def test_restart_restores_persisted_scheduler_state_and_cooldown(tmp_path: Path) -> None:
@@ -626,7 +626,7 @@ def test_runtime_server_lifespan_scheduler_endpoints_and_clean_shutdown(tmp_path
     real_now = datetime.now(timezone.utc).replace(microsecond=0)
     db_path, cat_path, meta_path, ev_path = _seed_store_paths(
         tmp_path,
-        initial_epoch=real_now - timedelta(hours=36),
+        initial_epoch=real_now - timedelta(hours=60),
         anchor_now=real_now,
     )
     new_epoch = real_now - timedelta(hours=1)
@@ -746,7 +746,7 @@ def _make_failover_worker(
 
 
 def test_standby_worker_starts_thread_idempotently_and_fails_over_on_release_or_expiry(tmp_path: Path) -> None:
-    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=60))
     clock = [BASE_NOW]
     p1 = _ScriptedProvider()
     p2 = _ScriptedProvider()
@@ -870,7 +870,7 @@ def test_standby_worker_starts_thread_idempotently_and_fails_over_on_release_or_
 
 
 def test_two_concurrent_workers_never_execute_scheduled_refresh_simultaneously(tmp_path: Path) -> None:
-    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=60))
     clock = [BASE_NOW]
     lock = threading.Lock()
     active_count = 0
@@ -945,7 +945,7 @@ def _wait_until(condition: Any, timeout: float = 3.0) -> bool:
 
 
 def test_fetch_longer_than_the_lease_ttl_is_not_duplicated(tmp_path: Path) -> None:
-    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=36))
+    _seed_store_paths(tmp_path, initial_epoch=BASE_NOW - timedelta(hours=60))
     clock = [BASE_NOW]
     entered, finish = threading.Event(), threading.Event()
     p1, p2 = _ScriptedProvider(), _ScriptedProvider()

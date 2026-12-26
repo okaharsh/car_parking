@@ -291,7 +291,7 @@ def run_live_ingestion_benchmark() -> dict[str, Any]:
 
         # 7. Fresh fetch of stale orbital epoch must NOT be labeled FRESH
         def sc_07():
-            old_ep = BENCHMARK_BASE_TIME - timedelta(hours=36)
+            old_ep = BENCHMARK_BASE_TIME - timedelta(hours=60)
             p = _MockProvider("celestrak", "CelesTrak")
             p.group_fn = lambda g, now=None, **kw: ProviderFetchResult(
                 provider_id="celestrak",
@@ -493,7 +493,7 @@ def run_live_ingestion_benchmark() -> dict[str, Any]:
 
         # 15. Downstream freshness policy & provenance traceability
         def sc_15():
-            old_ep = BENCHMARK_BASE_TIME - timedelta(hours=30)
+            old_ep = BENCHMARK_BASE_TIME - timedelta(hours=54)
             p = _MockProvider("celestrak", "CelesTrak")
             p.group_fn = lambda g, now=None, **kw: ProviderFetchResult(
                 provider_id="celestrak",

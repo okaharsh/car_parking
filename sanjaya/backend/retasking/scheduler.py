@@ -1267,6 +1267,7 @@ def plan_observation_schedule(
         "truth_vectors_exposed": False,
         "mode": config.mode,
         "optimizer_method": config.optimizer_method,
+        "global_max_observations": int(config.global_max_observations),
         "planning_start_utc": opp_bundle["planning_start_utc"],
         "planning_end_utc": opp_bundle["planning_end_utc"],
         "priorities": opp_bundle["priorities"],

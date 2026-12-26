@@ -352,3 +352,9 @@ def test_phase5_http_api_endpoints_strict_validation_and_truth_isolation():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_plan_reports_the_global_budget_it_was_built_with():
+    plan = SanjayaService().get_retasking_service().plan_phase5_retasking(global_max_observations=4)
+    assert plan["global_max_observations"] == 4
+    assert len(plan["schedule"]) <= 4

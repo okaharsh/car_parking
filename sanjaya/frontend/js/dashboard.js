@@ -370,6 +370,7 @@ export class Dashboard {
         this.eventFilters.temporal = temporalEl.value;
       }
       temporalEl.addEventListener("change", (event) => {
+        this._temporalChosenByUser = true;
         this.eventFilters.temporal = event.target?.value || "all";
         this.renderEvents();
       });
@@ -984,16 +985,33 @@ export class Dashboard {
     }
     this._lastTemporalSplitKey = `${upcomingCount}:${events.length}`;
 
-    const temporalMode = String(this.eventFilters.temporal || "all").toLowerCase();
+    let temporalMode = String(this.eventFilters.temporal || "all").toLowerCase();
+    // An untouched default must not blank the table once the whole window has elapsed; a chosen filter is honoured.
+    const showingPast = !this._temporalChosenByUser && temporalMode === "upcoming"
+      && upcomingCount === 0 && historicalCount > 0;
+    if (showingPast) temporalMode = "all";
+    const temporalSelect = document.querySelector("#events-temporal-filter");
+    if (temporalSelect && !this._temporalChosenByUser && this.eventFilters.temporal) temporalSelect.value = temporalMode;
+    const noticeEl = document.querySelector("#events-notice");
+    if (noticeEl) {
+      const end = this.eventsData?.metadata?.window_end_utc;
+      noticeEl.hidden = !showingPast;
+      noticeEl.textContent = showingPast
+        ? `Screening window ended${end ? ` ${String(end).slice(0, 16).replace("T", " ")} UTC` : ""}. Showing past crossings, not current alerts. Refresh to screen a new window.`
+        : "";
+    }
     const filtered = filterAndSortConjunctionEvents(events, {
       ...this.eventFilters,
+      temporal: temporalMode,
       nowMs,
     });
     const countEl = document.querySelector("#events-count");
     if (countEl) {
-      countEl.textContent = filtered.length === events.length
-        ? String(events.length)
-        : `${filtered.length}/${events.length}`;
+      countEl.textContent = showingPast
+        ? `0 upcoming · ${historicalCount} past`
+        : filtered.length === events.length
+          ? String(events.length)
+          : `${filtered.length}/${events.length}`;
     }
 
     const body = document.querySelector("#events-body");

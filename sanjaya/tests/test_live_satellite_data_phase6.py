@@ -316,3 +316,14 @@ def test_deterministic_15_scenario_benchmark():
     assert report["total_scenarios"] == 15
     assert report["passed_count"] == 15
     assert report["all_passed"] is True
+
+
+def test_default_thresholds_give_the_same_answer_as_the_catalogue_screens():
+    """Live Data must classify an epoch age the way Home and Conjunction Watch do."""
+    from backend.main import _classify_freshness_age
+
+    engine = FreshnessEngine(FreshnessThresholds())
+    for age in (0.0, 12.5, 20.7, 24.0, 30.0, 47.9, 48.0, 72.0):
+        epoch = (NOW - timedelta(hours=age)).isoformat().replace("+00:00", "Z")
+        label, _ = engine.classify_epoch_age(epoch, now=NOW)
+        assert label == _classify_freshness_age(age), age

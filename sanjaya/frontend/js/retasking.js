@@ -2085,7 +2085,10 @@ export class RetaskingController {
       const plan = await fetchJsonStrict("/api/retasking/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reset_locked: false }),
+        body: JSON.stringify({
+          reset_locked: false,
+          global_max_observations: Math.trunc(Number(document.querySelector("#rt-plan-budget")?.value || 6)),
+        }),
       });
       this.plannerSchedule = plan;
       this.plannerError = null;
@@ -2659,9 +2662,7 @@ export class RetaskingController {
       const cmpRows = this.comparison ? normalizeComparisonRows(this.comparison) : [];
       const cmpBars = cmpRows.map((r) => ({
         label: r.policy.replace("_", " "),
-        value: Number.isFinite(Number(this.comparison?.policies?.[r.policy]?.tca_sigma_miss_km ?? r.sigmaMiss))
-          ? Number(this.comparison?.policies?.[r.policy]?.tca_sigma_miss_km ?? r.sigmaMiss)
-          : null,
+        value: r.sigmaMissKm,
         color: r.policy === this.state?.active_policy ? "#2dd4bf" : "#38bdf8",
       }));
       polChartEl.innerHTML = wrapChartContainer({

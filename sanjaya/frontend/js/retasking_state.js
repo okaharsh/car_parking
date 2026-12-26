@@ -476,9 +476,8 @@ export function buildUnifiedRetaskingModel({
   );
 
   const violations = plannerSchedule?.constraint_validation?.violation_count ?? null;
-  const maxObs = plannerSchedule?.sensors_status?.length
-    ? state?.session_config?.max_observations ?? 6
-    : state?.session_config?.max_observations ?? null;
+  // Utilisation must divide by the budget this schedule was planned with, not the closed-loop session budget.
+  const maxObs = plannerSchedule?.global_max_observations ?? state?.session_config?.max_observations ?? null;
   const scheduledObsCount = plannerSchedule
     ? schedule.length
     : state?.progress?.total_observations_executed ?? 0;

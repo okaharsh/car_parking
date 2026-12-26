@@ -64,7 +64,7 @@ export function computeStaleAlertState(statusPayload) {
     return {
       visible: true,
       severity: "stale",
-      title: `RECENTLY FETCHED ELEMENTS HAVE STALE EPOCHS (${staleNewlyFetched} objects >24h old)`,
+      title: `RECENTLY FETCHED ELEMENTS HAVE STALE EPOCHS (${staleNewlyFetched} objects >=48h old)`,
       detail: "SANJAYA downloaded catalogue data recently, but the underlying published orbital element epochs are stale. Download time does not make orbital physics fresh.",
     };
   }
@@ -73,7 +73,7 @@ export function computeStaleAlertState(statusPayload) {
       visible: true,
       severity: staleCount > 0 ? "stale" : "aging",
       title: `CATALOGUE FRESHNESS ADVISORY (${staleCount} stale, ${agingCount} aging)`,
-      detail: "Some objects carry aging (>12h) or stale (>24h) orbital element epochs. Public OMM records do not include covariance; frequent polling is not real-time sensing.",
+      detail: "Some objects carry aging (>=24h) or stale (>=48h) orbital element epochs. Public OMM records do not include covariance; frequent polling is not real-time sensing.",
     };
   }
   if (!summary.total_records) {
@@ -87,7 +87,7 @@ export function computeStaleAlertState(statusPayload) {
   return {
     visible: false,
     severity: "fresh",
-    title: "CATALOGUE ELEMENTS WITHIN FRESHNESS THRESHOLD (<=12h)",
+    title: "CATALOGUE ELEMENTS WITHIN FRESHNESS THRESHOLD (<24h)",
     detail: "Validated orbital elements are current. Public SGP4 predictions remain distinct from simulated sensor measurements.",
   };
 }
@@ -98,9 +98,9 @@ export function renderOverviewCardsHtml(statusPayload) {
   const epochRange = summary.epoch_range || {};
   const cards = [
     { label: "Total Tracked", value: summary.total_records ?? 0, sub: `${statusPayload?.total_versions_stored ?? 0} versions stored`, tone: "normal" },
-    { label: "Fresh (<=12h)", value: counts.fresh ?? 0, sub: "Epoch within 12h", tone: "fresh" },
-    { label: "Aging (12-24h)", value: counts.aging ?? 0, sub: "Epoch 12h–24h old", tone: "aging" },
-    { label: "Stale (>24h)", value: counts.stale ?? 0, sub: "Usable w/ stale warning", tone: "stale" },
+    { label: "Fresh (<24h)", value: counts.fresh ?? 0, sub: "Epoch under 24h", tone: "fresh" },
+    { label: "Aging (24-48h)", value: counts.aging ?? 0, sub: "Epoch 24h–48h old", tone: "aging" },
+    { label: "Stale (>=48h)", value: counts.stale ?? 0, sub: "Usable w/ stale warning", tone: "stale" },
     { label: "Latest Fetch", value: summary.min_fetch_age_hours != null ? formatAgeBadge(summary.min_fetch_age_hours) : "—", sub: summary.latest_fetch_at ? String(summary.latest_fetch_at).slice(0, 19).replace("T", " ") + " UTC" : "Not yet fetched", tone: "normal" },
     { label: "Newest Epoch Age", value: summary.min_epoch_age_hours != null ? formatAgeBadge(summary.min_epoch_age_hours) : "—", sub: epochRange.latest ? String(epochRange.latest).slice(0, 19).replace("T", " ") + " UTC" : "Unknown epoch", tone: freshnessToneClass(summary.overall_freshness) },
   ];
@@ -164,7 +164,7 @@ export function renderSchedulerMonitorHtml(statusPayload) {
   const plainExplain = !isOn
     ? "Automatic background checking is currently OFF. Cached catalogue data remains usable for SGP4 predictions until manual or scheduled refresh runs."
     : fetchNewerThanUpdate && staleCount > 0
-      ? "The scheduler checked upstream providers recently, but upstream orbital epochs stayed the same or remain >24h old. SANJAYA keeps download time separate from orbital element age."
+      ? "The scheduler checked upstream providers recently, but upstream orbital epochs stayed the same or remain 24h old or more. SANJAYA keeps download time separate from orbital element age."
       : "The scheduler automatically polls CelesTrak at most once every 2 hours (7200s policy) and commits new orbital versions to SQLite whenever upstream epochs actually change.";
 
   const lease = sched.leader_lease || {};
@@ -349,7 +349,7 @@ export function summarizeRefreshOutcome(refreshRes = {}, statusPayload = null) {
   const countsStr = `rec ${received}, valid ${valid}, updated ${updated}, preserved ${preserved}`;
   const timeStr = `fetch ${latestFetch ? String(latestFetch).slice(0, 19).replace("T", " ") + " UTC" : "—"} · newest epoch ${newestEpoch ? String(newestEpoch).slice(0, 19).replace("T", " ") + " UTC" : "—"}`;
   const distStr = counts.fresh != null
-    ? ` · dist (<=12h ${counts.fresh}, 12-24h ${counts.aging ?? 0}, >24h ${counts.stale ?? 0}, unk ${counts.unknown ?? 0})`
+    ? ` · dist (<24h ${counts.fresh}, 24-48h ${counts.aging ?? 0}, >=48h ${counts.stale ?? 0}, unk ${counts.unknown ?? 0})`
     : "";
 
   if (status === "ACCEPTED_ASYNC" || status === "RUNNING") {
@@ -384,7 +384,7 @@ export function summarizeRefreshOutcome(refreshRes = {}, statusPayload = null) {
   return {
     tone: hasOnlyOldEpochs ? "aging" : "fresh",
     updatedElements: true,
-    message: `Job ${refreshRes?.job_id || ""} ${status} (${countsStr}) · ${timeStr}${distStr}${hasOnlyOldEpochs ? " · Note: downloaded recently, epochs >12h old" : ""}`,
+    message: `Job ${refreshRes?.job_id || ""} ${status} (${countsStr}) · ${timeStr}${distStr}${hasOnlyOldEpochs ? " · Note: downloaded recently, epochs 24h old or more" : ""}`,
   };
 }
 

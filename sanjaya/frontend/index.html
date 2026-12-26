@@ -334,6 +334,7 @@
         </div>
 
         <div class="events-table-wrap">
+          <p id="events-notice" class="events-notice" role="status" hidden></p>
           <table class="events-table">
             <thead>
               <tr>
@@ -1237,9 +1238,9 @@
                 <input id="live-sat-search" class="conjunction-search" type="search" placeholder="Search NORAD, COSPAR, or Name" autocomplete="off">
                 <select id="live-freshness-filter" class="conjunction-select" aria-label="Filter by freshness">
                   <option value="ALL" selected>All Freshness</option>
-                  <option value="FRESH">FRESH (&lt;=12h)</option>
-                  <option value="AGING">AGING (12–24h)</option>
-                  <option value="STALE">STALE (&gt;24h)</option>
+                  <option value="FRESH">FRESH (&lt;24h)</option>
+                  <option value="AGING">AGING (24–48h)</option>
+                  <option value="STALE">STALE (&gt;=48h)</option>
                 </select>
                 <select id="live-provider-filter" class="conjunction-select" aria-label="Filter by provider">
                   <option value="" selected>All Providers</option>

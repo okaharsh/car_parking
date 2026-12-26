@@ -55,8 +55,8 @@ from backend.ingestion.spacetrack import (
 logger = logging.getLogger("sanjaya.live_ingestion")
 
 DEFAULT_DB_PATH = CATALOGUE_PATH.parent / "sanjaya_live_catalogue.db"
-DEFAULT_FRESH_HOURS = 12.0
-DEFAULT_AGING_HOURS = 24.0
+DEFAULT_FRESH_HOURS = 24.0
+DEFAULT_AGING_HOURS = 48.0
 DEFAULT_MANUAL_COOLDOWN_SECONDS = 15.0
 
 FRESHNESS_FRESH = "FRESH"
@@ -670,9 +670,9 @@ class FreshnessEngine:
         if ep_dt is None:
             return FRESHNESS_UNKNOWN, None
         age_hours = max(0.0, (now_dt - ep_dt).total_seconds() / 3600.0)
-        if age_hours <= self.thresholds.fresh_hours:
+        if age_hours < self.thresholds.fresh_hours:
             return FRESHNESS_FRESH, age_hours
-        if age_hours <= self.thresholds.aging_hours:
+        if age_hours < self.thresholds.aging_hours:
             return FRESHNESS_AGING, age_hours
         return FRESHNESS_STALE, age_hours
 
@@ -3669,7 +3669,7 @@ class LiveIngestionService:
                 "strict_precision": {
                     "fresh_max_hours": self.freshness_engine.thresholds.fresh_hours,
                     "aging_max_hours": self.freshness_engine.thresholds.aging_hours,
-                    "rationale": "Live Data monitor flags orbital elements >12h aging and >24h stale while keeping LKG usable.",
+                    "rationale": "Live Data monitor flags orbital elements >=24h aging and >=48h stale while keeping LKG usable.",
                 },
                 "catalogue_operational": {
                     "fresh_max_hours": 24.0,

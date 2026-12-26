@@ -37,7 +37,7 @@ export const GUIDED_STEPS = [
     id: 4,
     view: "retasking",
     highlightSelector: ".rt-rail-section",
-    title: "Step 1: Select & Reset Scenario (Simulated)",
+    title: "Select & Reset Scenario (Simulated)",
     happening: "In Intelligent Retasking we load the NORAD 30802 / 33741 close approach (~3.4 km Medium Alert baseline) with a controlled, simulated velocity change on Object B as a test stimulus. Both objects are FENGYUN 1C debris and cannot steer themselves.",
     why: "A seeded reset lets the no-change control (0 m/s) and the +5 m/s in-track test be compared on equal terms.",
     observe: "Confirm the preset Velocity change test: 33741 (+5 m/s I), and the baseline SGP4 and Cowell+J2 miss distances.",
@@ -48,7 +48,7 @@ export const GUIDED_STEPS = [
     dock: "left",
     view: "retasking",
     highlightSelector: "#rt-anomaly-panel",
-    title: "Step 2: Causal Anomaly Detection",
+    title: "Causal Anomaly Detection",
     happening: "The Stage 2A detector checks separate simulated position fixes (150 m, every 60 s over 0-1500 s) against the predicted orbit, using a calibrated NIS threshold (12.144). They are not Almaty station observations.",
     why: "When 3 consecutive NIS readings exceed the threshold (33741 is flagged), SANJAYA widens that object's uncertainty once, without seeing the injected delta-V.",
     observe: "Compare Object A (30802: NOMINAL) with Object B (33741: ANOMALY FLAGGED).",
@@ -59,7 +59,7 @@ export const GUIDED_STEPS = [
     dock: "left",
     view: "retasking",
     highlightSelector: ".rt-control-bar",
-    title: "Step 3: Choose an Observation Policy",
+    title: "Choose an Observation Policy",
     happening: "Compare CATALOGUE_ONLY, ROUND_ROBIN, UNCERTAINTY_ONLY, and DECISION_IMPACT.",
     why: "CATALOGUE_ONLY takes no new measurements; UNCERTAINTY_ONLY picks the larger position uncertainty; DECISION_IMPACT picks the largest expected drop in entropy of the separation band, scored at the fixed catalogue TCA, not at closest approach. It chooses which object, not when. At six observations it has not been shown to be more accurate than Round Robin.",
     observe: "Keep DECISION_IMPACT selected (you can briefly click CATALOGUE_ONLY to verify how it locks observation execution).",
@@ -70,7 +70,7 @@ export const GUIDED_STEPS = [
     dock: "left",
     view: "retasking",
     highlightSelector: "#rt-station-panel",
-    title: "Step 4: Ground Visibility & Target Recommendation",
+    title: "Ground Visibility & Target Recommendation",
     happening: "SANJAYA checks which objects rise above Almaty station's 15-degree horizon mask at the current slot and evaluates Decision-Impact scores.",
     why: "A single sensor can only observe one object per slot and never fabricates data when targets are below the horizon mask.",
     observe: "In Slots 0-1 only 30802 is visible. At Slot 2 both are ELIGIBLE and DECISION_IMPACT picks 33741; later slots can switch back.",
@@ -81,7 +81,7 @@ export const GUIDED_STEPS = [
     dock: "left",
     view: "retasking",
     highlightSelector: "#rt-lidar-panel",
-    title: "Steps 5-6: Simulated LiDAR & EKF Uncertainty Drop",
+    title: "Simulated LiDAR & EKF Uncertainty Drop",
     happening: "Each click executes one simulated two-way light-time range measurement (10 m noise model) and a Joseph-form EKF covariance update.",
     why: "Propagating the tightened posterior state/covariance to TCA collapses miss-axis uncertainty while verifying matrix symmetry and PSD stability.",
     observe: "Watch the simulated range innovation, PSD VERIFIED badge, and Pre -> Post uncertainty bars shrink after each observation click.",
@@ -92,9 +92,9 @@ export const GUIDED_STEPS = [
     dock: "left",
     view: "retasking",
     highlightSelector: "#rt-decision-panel",
-    title: "Step 7: Screening Shift & Policy Comparison",
+    title: "Screening Shift & Policy Comparison",
     happening: "SANJAYA recomputes 3D Rao-Blackwellized Sobol risk-band probabilities before vs after observations and benchmarks all 4 policies.",
-    why: "In this seeded run the estimate moves from ~3.41 km (Medium) to ~22.49 km (Low). The no-change control also moves, to ~13.3 km, because the simulated truth starts with a random orbit error; a shift alone is not evidence of a velocity change.",
+    why: "In this seeded run, after six observations, the estimate moves from ~3.41 km (Medium) to ~22.49 km (Low). The no-change control also moves, to ~13.3 km, because the simulated truth starts with a random orbit error; a shift alone is not evidence of a velocity change.",
     observe: "Inspect the Before vs After category bar and click Compare 8-Trial MC. Eight trials are too few to rank the three observing policies.",
     nextAction: "Tour complete! Feel free to explore Learn SANJAYA or replay scenarios anytime.",
   },
@@ -127,6 +127,7 @@ export class GuidedTourController {
   close() {
     this.active = false;
     this._clearHighlight();
+    document.querySelector(".app-shell")?.removeAttribute("data-demo-dock");
     const dock = document.querySelector("#guided-tour-dock");
     if (dock) dock.hidden = true;
     this._setDemoMode(false);
@@ -181,6 +182,7 @@ export class GuidedTourController {
     }
 
     dock.hidden = false;
+    document.querySelector(".app-shell")?.setAttribute("data-demo-dock", step.dock === "left" ? "left" : "right");
     dock.classList[step.dock === "left" ? "add" : "remove"]("dock-left");
 
     document.querySelector("#tour-step-badge").textContent = `STEP ${step.id} / ${GUIDED_STEPS.length}`;

@@ -245,3 +245,32 @@ test("describeScreeningScope flags partial elapsed window and stale underlying e
   assert.match(scopeText, /Upcoming filter excludes 42 past crossing\(s\)/);
   assert.match(scopeText, /underlying orbital elements are STALE/);
 });
+
+test("the default view shows past crossings, clearly labelled, once the screening window has elapsed", () => {
+  const { get, restore } = createMinimalWatchDom("upcoming");
+  try {
+    const noop = () => {};
+    const dashboard = new Dashboard({ setCatalogue: noop, setSelectedObject: noop, zoom: noop, resetView: noop, setOrbitVisible: noop, setPredictionWindow: noop, setShowAllLabels: noop });
+    dashboard.bindEvents();
+    dashboard._currentReferenceMs = () => Date.parse("2026-12-27T09:00:00Z");
+    dashboard.setData([], { results: [] }, {
+      metadata: { event_count: 1, objects_screened: 2, window_start_utc: "2026-12-26T15:48:00Z", window_end_utc: "2026-12-26T19:48:00Z", co_flying_filtered_count: 0 },
+      events: [{
+        tca_utc: "2026-12-26T16:00:00Z",
+        miss_distance_km: 0.5,
+        relative_velocity_km_s: 10,
+        object_a: { norad_cat_id: 1, object_name: "A", epoch: "2026-12-26T00:00:00Z" },
+        object_b: { norad_cat_id: 2, object_name: "B", epoch: "2026-12-26T00:00:00Z" },
+      }],
+    });
+
+    assert.equal(get("#events-body").children.length, 1);
+    assert.match(get("#events-body").children[0].innerHTML, /HISTORICAL/);
+    assert.equal(get("#events-temporal-filter").value, "all");
+    assert.equal(get("#events-count").textContent, "0 upcoming · 1 past");
+    assert.equal(get("#events-notice").hidden, false);
+    assert.match(get("#events-notice").textContent, /Screening window ended .*19:48.*past crossings/i);
+  } finally {
+    restore();
+  }
+});
