@@ -377,7 +377,13 @@ export function renderConjunctionOverviewHtml(pair = null, experiment = null, op
         </article>
         <article class="rt-kpi-card tone-normal">
           <span class="rt-kpi-label">Current Assessment</span>
-          <strong class="rt-kpi-value cdl-kpi-sm">${escapeHtml(pair.riskBand)}</strong>
+          <strong class="rt-kpi-value cdl-kpi-sm" title="${escapeHtml(pair.riskBand)}">${escapeHtml(
+            /HIGH/i.test(pair.riskBand) ? "High"
+            : /MEDIUM/i.test(pair.riskBand) ? "Medium"
+            : /LOW/i.test(pair.riskBand) ? "Low"
+            : /MONITOR/i.test(pair.riskBand) ? "Monitor"
+            : pair.riskBand
+          )}</strong>
           <small class="rt-kpi-caption">Pc unavailable (OMM has no covariance)</small>
         </article>
       </div>

@@ -324,6 +324,82 @@ function createFallbackGlobe() {
   return group;
 }
 
+function createHeroSatellite() {
+  const group = new THREE.Group();
+  group.name = "HeroSatellite";
+
+  const busMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#cfd9e3"),
+    roughness: 0.34,
+    metalness: 0.72,
+    emissive: new THREE.Color("#182534"),
+    emissiveIntensity: 0.55,
+  });
+  const foilMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#e0b264"),
+    roughness: 0.3,
+    metalness: 0.82,
+    emissive: new THREE.Color("#3b280c"),
+    emissiveIntensity: 0.45,
+  });
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#244b78"),
+    roughness: 0.25,
+    metalness: 0.55,
+    emissive: new THREE.Color("#0d2238"),
+    emissiveIntensity: 0.65,
+  });
+  const frameMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color("#9db0c2"),
+    roughness: 0.42,
+    metalness: 0.75,
+    emissive: new THREE.Color("#14202c"),
+    emissiveIntensity: 0.4,
+  });
+
+  // Main spacecraft bus
+  const bus = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.22), busMat);
+  group.add(bus);
+
+  // Subtle gold MLI thermal wrap on one face
+  const foil = new THREE.Mesh(new THREE.BoxGeometry(0.184, 0.08, 0.14), foilMat);
+  foil.position.set(0, -0.025, 0.01);
+  group.add(foil);
+
+  // Two symmetrical solar wings with connecting booms
+  const boomGeo = new THREE.BoxGeometry(0.08, 0.016, 0.016);
+  const wingGeo = new THREE.BoxGeometry(0.46, 0.01, 0.17);
+  const trimGeo = new THREE.BoxGeometry(0.464, 0.013, 0.008);
+  for (const side of [-1, 1]) {
+    const boom = new THREE.Mesh(boomGeo, frameMat);
+    boom.position.set(side * 0.13, 0, 0);
+    group.add(boom);
+
+    const wing = new THREE.Mesh(wingGeo, panelMat);
+    wing.position.set(side * 0.39, 0, 0);
+    group.add(wing);
+
+    for (const zOff of [-0.084, 0, 0.084]) {
+      const rib = new THREE.Mesh(trimGeo, frameMat);
+      rib.position.set(side * 0.39, 0, zOff);
+      group.add(rib);
+    }
+  }
+
+  // Nadir comms dish
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.018, 0.032, 16), busMat);
+  dish.rotation.x = Math.PI * 0.5;
+  dish.position.set(0, 0.01, 0.13);
+  group.add(dish);
+
+  // Optical baffle cylinder
+  const baffle = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.06, 12), frameMat);
+  baffle.position.set(0, -0.1, -0.04);
+  group.add(baffle);
+
+  return group;
+}
+
 function evenlySample(items, count) {
   if (count <= 0 || items.length === 0) return [];
   if (items.length <= count) return items.slice();
@@ -436,6 +512,13 @@ export class SanjayaGlobe {
     this.trajectoriesGroup.name = "SelectedTrajectories";
     this.scene.add(this.trajectoriesGroup);
 
+    this.heroSatellite = createHeroSatellite();
+    this.heroSatellite.visible = false;
+    this.scene.add(this.heroSatellite);
+    this._introMode = false;
+    this._introStartedMs = performance.now();
+    this._heroBasePhase = 0.42;
+
     this.markerTextures = {
       satellite: createMarkerTexture(CATEGORY_HEX.satellite, "#d5fdff"),
       debris: createMarkerTexture(CATEGORY_HEX.debris, "#ffdf9e"),
@@ -509,7 +592,7 @@ export class SanjayaGlobe {
       }
     });
 
-    if (!this._initialCameraAligned) {
+    if (!this._initialCameraAligned && !this._introMode) {
       this._initialCameraAligned = true;
       this._setDefaultCameraPose();
       this.controls.update();
@@ -582,6 +665,10 @@ export class SanjayaGlobe {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    if (this._introMode) {
+      this._applyIntroCameraPose();
+      this._updateHeroSatellite(0);
+    }
 
     this.trajectoriesGroup.traverse((obj) => {
       if (obj.material?.resolution) {
@@ -1027,7 +1114,7 @@ export class SanjayaGlobe {
         }
       }
     });
-    this.trajectoriesGroup.visible = this.orbitVisible;
+    this.trajectoriesGroup.visible = !this._introMode && this.orbitVisible;
   }
 
   /**
@@ -1162,7 +1249,7 @@ export class SanjayaGlobe {
 
   setOrbitVisible(visible) {
     this.orbitVisible = Boolean(visible);
-    this.trajectoriesGroup.visible = this.orbitVisible;
+    this.trajectoriesGroup.visible = !this._introMode && this.orbitVisible;
   }
 
   setPredictionWindow(mode) {
@@ -1631,8 +1718,116 @@ export class SanjayaGlobe {
     }
   }
 
+  _applyIntroCameraPose() {
+    const w = this.container?.clientWidth || window.innerWidth || 1280;
+    const h = this.container?.clientHeight || window.innerHeight || 720;
+    const aspect = w / Math.max(1, h);
+    if (aspect < 1.0) {
+      // Portrait mobile: pull back so the entire Earth sits cleanly in the upper half.
+      const dist = Math.max(36.0, 22.0 / Math.max(0.42, aspect));
+      this.camera.position.set(0, 1.2, dist);
+      this.controls.target.set(0, -3.2, 0);
+    } else {
+      // Desktop / landscape: Earth spans ~68% viewport height in right two-thirds.
+      this.camera.position.set(-4.6, 1.8, 25.4);
+      this.controls.target.set(-4.6, 0.0, 0);
+    }
+    this.camera.lookAt(this.controls.target);
+  }
+
+  setIntroMode(active) {
+    const on = Boolean(active);
+    this._introMode = on;
+    this._introStartedMs = performance.now();
+    this.heroSatellite.visible = on;
+    this.heroSatellite.scale.setScalar(1.65);
+    this.markersGroup.visible = !on;
+    this.trajectoriesGroup.visible = !on && this.orbitVisible;
+    this.labelsVisible = !on;
+    if (this.labelsContainer) this.labelsContainer.style.opacity = on ? "0" : "1";
+    this.controls.enabled = !on;
+    if (on) {
+      this._cameraTween = null;
+      this._applyIntroCameraPose();
+      this._updateHeroSatellite(0);
+    }
+    this._handleResize();
+    if (on) {
+      this._applyIntroCameraPose();
+      this._updateHeroSatellite(0);
+    }
+  }
+
+  exitIntroMode({ durationMs = 1250 } = {}) {
+    if (!this._introMode) return;
+    this._introMode = false;
+    this.heroSatellite.visible = false;
+    this.markersGroup.visible = true;
+    this.trajectoriesGroup.visible = true;
+    this.labelsVisible = true;
+    if (this.labelsContainer) this.labelsContainer.style.opacity = "1";
+    this.controls.enabled = true;
+
+    const targetEnd = new THREE.Vector3(0, 0, 0);
+    if (this.referenceTimestamp) {
+      this.earthRotationY = gmstRadians(this.referenceTimestamp);
+      this.earthGroup.rotation.y = this.earthRotationY;
+      this._initialCameraAligned = true;
+    }
+    const endPos = this._getDefaultCameraPosition();
+
+    if (durationMs <= 0) {
+      this._cameraTween = null;
+      this.camera.position.copy(endPos);
+      this.controls.target.copy(targetEnd);
+      this.controls.update();
+      this._handleResize();
+      return;
+    }
+
+    this._cameraTween = {
+      startTime: performance.now(),
+      duration: durationMs,
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: this.controls.target.clone(),
+      endTarget: targetEnd,
+    };
+    this._handleResize();
+  }
+
+  _updateHeroSatellite(elapsedSec) {
+    if (!this.heroSatellite?.visible) return;
+    const w = this.container?.clientWidth || window.innerWidth || 1280;
+    const h = this.container?.clientHeight || window.innerHeight || 720;
+    const aspect = w / Math.max(1, h);
+    const angle = this._heroBasePhase + elapsedSec * 0.035;
+    if (aspect < 1.0) {
+      // Portrait mobile: foreground upper-right orbital pass near Earth limb
+      const x = 3.2 + Math.sin(angle) * 1.4;
+      const y = 3.6 + Math.cos(angle) * 0.55;
+      const z = 11.4;
+      this.heroSatellite.position.set(x, y, z);
+    } else {
+      // Desktop: clearly visible foreground spacecraft above illuminated limb
+      const x = 2.6 + Math.sin(angle) * 1.8;
+      const y = 3.1 + Math.cos(angle * 0.9) * 0.7;
+      const z = 11.2;
+      this.heroSatellite.position.set(x, y, z);
+    }
+    this.heroSatellite.lookAt(0, 0, 0);
+    this.heroSatellite.rotateY(0.55);
+    this.heroSatellite.rotateZ(-0.22);
+  }
+
   _animate() {
     this._rafId = requestAnimationFrame(() => this._animate());
+
+    if (this._introMode) {
+      const elapsedSec = (performance.now() - this._introStartedMs) / 1000;
+      this.earthGroup.rotation.y += 0.00014;
+      this._updateHeroSatellite(elapsedSec);
+    }
 
     if (this._cameraTween) {
       const elapsed = performance.now() - this._cameraTween.startTime;
@@ -1654,6 +1849,13 @@ export class SanjayaGlobe {
         eased,
       );
       this.camera.position.copy(dir.multiplyScalar(dist));
+      if (this._cameraTween.startTarget && this._cameraTween.endTarget) {
+        this.controls.target.lerpVectors(
+          this._cameraTween.startTarget,
+          this._cameraTween.endTarget,
+          eased,
+        );
+      }
       if (t >= 1) this._cameraTween = null;
     }
 

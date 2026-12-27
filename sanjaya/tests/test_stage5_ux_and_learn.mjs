@@ -62,10 +62,12 @@ test("index.html preserves simplified navigation, catalogue home, context guides
   }
   for (const label of [
     ">Home<",
-    "Object Catalogue",
-    "Conjunction Watch",
-    "Intelligent Retasking",
-    "Learn SANJAYA",
+    ">Catalogue<",
+    ">Conjunctions<",
+    ">Retasking<",
+    ">Lab<",
+    ">Live Data<",
+    ">Learn<",
   ]) {
     assert.ok(html.includes(label), `Missing simplified nav label "${label}"`);
   }

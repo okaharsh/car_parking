@@ -42,6 +42,15 @@ export function formatUtcCompact(iso) {
   return new Date(parsed).toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
+export function formatRiskBandLabel(band) {
+  const upper = String(band || "").toUpperCase();
+  if (upper.includes("HIGH")) return "High";
+  if (upper.includes("MEDIUM")) return "Medium";
+  if (upper.includes("LOW")) return "Low";
+  if (upper.includes("MONITOR")) return "Monitor";
+  return band ? String(band) : "—";
+}
+
 export function riskBandTone(band) {
   switch (band) {
     case "PROTOTYPE_HIGH_ALERT":

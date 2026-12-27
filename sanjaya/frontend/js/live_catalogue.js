@@ -64,8 +64,8 @@ export function computeStaleAlertState(statusPayload) {
     return {
       visible: true,
       severity: "stale",
-      title: `RECENTLY FETCHED ELEMENTS HAVE STALE EPOCHS (${staleNewlyFetched} objects >=48h old)`,
-      detail: "SANJAYA downloaded catalogue data recently, but the underlying published orbital element epochs are stale. Download time does not make orbital physics fresh.",
+      title: `RECENTLY FETCHED ELEMENTS HAVE STALE EPOCHS (${staleCount} stale >=48h, ${staleNewlyFetched} recently fetched aging/stale)`,
+      detail: "SANJAYA downloaded catalogue data recently, but the underlying published orbital element epochs are older. Download time does not make orbital physics fresh.",
     };
   }
   if (staleCount > 0 || agingCount > 0) {
@@ -254,6 +254,19 @@ export function renderProvidersHtml(providers = []) {
   }).join("");
 }
 
+export function formatAvailabilityLabel(availabilityStatus) {
+  const raw = String(availabilityStatus || "OK").trim().toUpperCase();
+  const labels = {
+    OK: "Available",
+    STALE_BUT_USABLE: "Stale (usable)",
+    SOURCE_UNAVAILABLE: "Source unavailable",
+    FETCH_FAILED: "Fetch failed",
+    VALIDATION_FAILED: "Validation failed",
+    NO_VALID_RECORD: "No valid record",
+  };
+  return labels[raw] || raw.toLowerCase().replaceAll("_", " ").replace(/^./, (c) => c.toUpperCase());
+}
+
 export function renderSatelliteTableRowsHtml(items = []) {
   if (!items.length) {
     return '<tr><td colspan="9" class="rt-empty-cell">No satellites match current filter criteria.</td></tr>';
@@ -263,6 +276,7 @@ export function renderSatelliteTableRowsHtml(items = []) {
     const pubText = item.published_at ? String(item.published_at).slice(0, 16).replace("T", " ") : "Not supplied";
     const conflictTag = item.reconciliation_conflict ? ' <span class="live-pill stale" title="Multi-source element conflict flagged without blending">CONFLICT</span>' : "";
     const staleWarnTag = item.newly_fetched_but_stale_epoch ? ' <span class="live-pill aging" title="Fetched recently but orbital epoch is stale">OLD EPOCH</span>' : "";
+    const rawAvail = item.availability_status || "OK";
     return `
       <tr data-norad="${escapeHtml(item.norad_cat_id)}">
         <td><strong>${escapeHtml(item.norad_cat_id)}</strong></td>
@@ -275,7 +289,7 @@ export function renderSatelliteTableRowsHtml(items = []) {
         <td><span class="live-pill ${escapeHtml(tone)}">${escapeHtml(item.freshness_status)} (${escapeHtml(formatAgeBadge(item.epoch_age_hours, item.epoch_age_human))})</span></td>
         <td>${item.fetch_age_hours != null ? escapeHtml(formatAgeBadge(item.fetch_age_hours, item.fetch_age_human)) : "—"}</td>
         <td>${escapeHtml(pubText)}</td>
-        <td><span class="live-avail">${escapeHtml(item.availability_status || "OK")}</span></td>
+        <td><span class="live-avail" title="${escapeHtml(rawAvail)}">${escapeHtml(formatAvailabilityLabel(rawAvail))}</span></td>
         <td class="live-row-actions">
           <button class="rt-btn secondary live-history-btn" type="button" data-norad="${escapeHtml(item.norad_cat_id)}">History</button>
           <button class="rt-btn secondary live-refresh-one-btn" type="button" data-norad="${escapeHtml(item.norad_cat_id)}">↻</button>

@@ -28,20 +28,30 @@
         <span><strong>SANJAYA</strong><small>SPACE DOMAIN AWARENESS</small></span>
       </a>
       <nav class="topnav" aria-label="Primary">
-        <button class="nav-item active" data-view="operational" title="Satellite catalogue, globe and conjunction events">Home</button>
-        <button class="nav-item" data-view="catalogue" title="What objects are we tracking?">Object Catalogue</button>
-        <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunction Watch</button>
-        <button class="nav-item" data-view="retasking" title="What should we observe next?">Intelligent Retasking</button>
-        <button class="nav-item" data-view="decision-lab" title="Closed-loop conjunction encounter &amp; decision comparison lab">Conjunction Lab</button>
-        <button class="nav-item" data-view="live-data" title="Live satellite catalogue ingestion, freshness, providers and version history">Live Data</button>
+        <div class="nav-group" role="group" aria-label="Monitor">
+          <span class="nav-group-label" aria-hidden="true">Monitor</span>
+          <button class="nav-item active" data-view="operational" title="Satellite catalogue, globe and conjunction events">Home</button>
+          <button class="nav-item" data-view="catalogue" title="What objects are we tracking?">Catalogue</button>
+          <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunctions</button>
+        </div>
         <span class="nav-sep" aria-hidden="true"></span>
-        <button class="nav-item nav-learn" data-view="learn"
-          title="Beginner-friendly platform walkthrough and documentation">Learn SANJAYA</button>
+        <div class="nav-group" role="group" aria-label="Decide">
+          <span class="nav-group-label" aria-hidden="true">Decide</span>
+          <button class="nav-item" data-view="retasking" title="What should we observe next?">Retasking</button>
+          <button class="nav-item" data-view="decision-lab" title="Closed-loop conjunction encounter &amp; decision comparison lab">Lab</button>
+        </div>
+        <span class="nav-sep" aria-hidden="true"></span>
+        <div class="nav-group" role="group" aria-label="System">
+          <span class="nav-group-label" aria-hidden="true">System</span>
+          <button class="nav-item" data-view="live-data" title="Live satellite catalogue ingestion, freshness, providers and version history">Live Data</button>
+          <button class="nav-item nav-learn" data-view="learn"
+            title="Beginner-friendly platform walkthrough and documentation">Learn</button>
+        </div>
       </nav>
       <div class="system-status">
         <span id="system-status-dot" class="status-dot"></span>
-        <span><small>DATA STATUS</small><strong id="system-status-text">INITIALIZING</strong></span>
-        <span id="demo-mode-badge" class="demo-mode-badge" hidden><b>DEMO MODE</b><i>Sensor data simulated</i></span>
+        <span><small>Data status</small><strong id="system-status-text">INITIALIZING</strong></span>
+        <span id="demo-mode-badge" class="demo-mode-badge" hidden><b>Demo mode</b><i>Simulated sensors</i></span>
         <button id="guided-demo-toggle" class="demo-tour-btn" type="button"
           title="Nine-step guided walkthrough of the SANJAYA workflow">Launch Demo</button>
         <button id="refresh-data" class="refresh-button" type="button"
@@ -94,12 +104,24 @@
         </div>
 
         <div class="object-list-header"><span>Tracked object</span><span>Status</span></div>
+        <div id="object-list-cap-note" class="object-list-cap-note" hidden aria-live="polite"></div>
         <div id="object-list" class="object-list" role="listbox" aria-label="Orbital objects"></div>
         <div id="list-empty" class="empty-inline" hidden>No objects match this view.</div>
       </aside>
 
       <section class="globe-region" aria-label="Interactive 3D Earth">
         <div id="globe-container"></div>
+        <div id="landing-overlay" class="landing-overlay" hidden aria-label="Welcome to SANJAYA">
+          <div class="landing-content">
+            <h1 class="landing-title">SANJAYA</h1>
+            <p class="landing-tagline">Space Domain Awareness and orbital conjunction intelligence.</p>
+            <div class="landing-actions">
+              <button id="enter-mission-control" class="landing-cta" type="button">Enter Mission Control →</button>
+              <button id="skip-intro-btn" class="landing-skip" type="button">Skip intro</button>
+            </div>
+            <p class="landing-provenance">Research prototype · Public OMM catalogue · Predicted SGP4 trajectories · Simulated sensor retasking</p>
+          </div>
+        </div>
         <div id="globe-labels" class="globe-labels" aria-hidden="true"></div>
         <div id="globe-tooltip" class="globe-tooltip" hidden></div>
         <div id="globe-fallback" class="globe-fallback" hidden>
@@ -490,11 +512,11 @@
           </div>
 
           <nav id="rt-subnav" class="rt-pill-nav" role="tablist" aria-label="Intelligent Retasking Sections">
-            <button class="rt-subnav-btn active" role="tab" aria-selected="true" data-rt-section="overview" type="button">Overview</button>
-            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="targets" type="button">Targets</button>
-            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="sensors" type="button">Sensors</button>
-            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="schedule" type="button">Schedule</button>
-            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="impact" type="button">Impact &amp; Analysis</button>
+            <button class="rt-subnav-btn active" role="tab" aria-selected="true" data-rt-section="overview" type="button"><span class="rt-stage-tag">Mission</span> Overview</button>
+            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="targets" type="button"><span class="rt-stage-tag">Mission</span> Targets</button>
+            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="sensors" type="button"><span class="rt-stage-tag">Plan</span> Sensors</button>
+            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="schedule" type="button"><span class="rt-stage-tag">Plan</span> Schedule</button>
+            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="impact" type="button"><span class="rt-stage-tag">Analysis</span> Impact &amp; Analysis</button>
           </nav>
 
           <div id="rt-global-toolbar" class="rt-global-toolbar" hidden aria-label="Target Synchronization and Filters">
@@ -1192,8 +1214,8 @@
         <div class="live-shell">
           <div class="live-head">
             <div>
-              <span class="eyebrow">PHASE 6 · CONTINUOUS FRESHNESS &amp; PROVENANCE</span>
-              <h2>Live Satellite Catalogue Infrastructure</h2>
+              <span class="eyebrow">System freshness &amp; provenance</span>
+              <h2>Live Satellite Catalogue</h2>
             </div>
             <div class="live-controls">
               <button id="live-refresh-catalogue-btn" class="rt-btn primary" type="button">↻ Refresh Catalogue</button>
@@ -1207,33 +1229,20 @@
                 <option value="resource">resource</option>
               </select>
               <button id="live-refresh-group-btn" class="rt-btn secondary" type="button">Refresh Group</button>
-              <button id="live-run-benchmark-btn" class="rt-btn secondary" type="button">Run 15-Scenario Mock Benchmark</button>
             </div>
           </div>
 
           <div id="live-stale-banner" class="live-stale-banner" hidden></div>
           <div id="live-action-feedback" class="live-feedback" hidden></div>
 
-          <section id="live-scheduler-monitor" class="live-scheduler-monitor" aria-label="Automated Scheduler Monitor">
-            <h3 class="rt-subhead">Automated Orbital Data Refresh Scheduler</h3>
-            <div id="live-scheduler-body" class="live-scheduler-body">
-              <div class="rt-empty-msg">Loading scheduler telemetry…</div>
-            </div>
-          </section>
-
           <section aria-label="Catalogue Freshness Overview">
-            <h3 class="rt-subhead">A. Catalogue Freshness Overview (Epoch Age vs Retrieval Age)</h3>
+            <h3 class="rt-subhead">Catalogue freshness overview (epoch age vs retrieval age)</h3>
             <div id="live-overview-cards" class="live-overview-cards"></div>
-          </section>
-
-          <section aria-label="Provider Health Status">
-            <h3 class="rt-subhead">C. Orbital Data Provider Health</h3>
-            <div id="live-provider-cards" class="live-provider-cards"></div>
           </section>
 
           <section aria-label="Satellite Freshness Table">
             <div class="live-table-head">
-              <h3 class="rt-subhead">B. Satellite Element Freshness &amp; Availability</h3>
+              <h3 class="rt-subhead">Satellite element freshness &amp; availability</h3>
               <div class="live-filter-row">
                 <input id="live-sat-search" class="conjunction-search" type="search" placeholder="Search NORAD, COSPAR, or Name" autocomplete="off">
                 <select id="live-freshness-filter" class="conjunction-select" aria-label="Filter by freshness">
@@ -1256,7 +1265,7 @@
                 <span id="live-sat-match-count" class="muted">—</span>
               </div>
             </div>
-            <div class="rt-log-wrap">
+            <div class="rt-log-wrap live-sat-wrap">
               <table class="rt-table">
                 <thead>
                   <tr>
@@ -1280,27 +1289,47 @@
 
           <section id="live-history-drawer" class="live-history-drawer" hidden aria-label="Satellite Element Version History"></section>
 
-          <section aria-label="Ingestion Jobs and Benchmark">
-            <h3 class="rt-subhead">D. Ingestion Jobs &amp; Validation Activity</h3>
-            <div class="rt-log-wrap">
-              <table class="rt-table">
-                <thead>
-                  <tr>
-                    <th>Job ID</th>
-                    <th>Trigger · Target</th>
-                    <th>Status</th>
-                    <th>Valid / Received</th>
-                    <th>Updated / LKG</th>
-                    <th>Started (UTC)</th>
-                  </tr>
-                </thead>
-                <tbody id="live-jobs-body">
-                  <tr><td colspan="6" class="rt-empty-cell">No ingestion jobs recorded yet.</td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div id="live-benchmark-box" class="live-benchmark-box" hidden></div>
+          <section aria-label="Provider Health Status">
+            <h3 class="rt-subhead">Orbital data provider health</h3>
+            <div id="live-provider-cards" class="live-provider-cards"></div>
           </section>
+
+          <details class="context-guide live-disclosure">
+            <summary>Scheduler telemetry &amp; refresh leases</summary>
+            <section id="live-scheduler-monitor" class="live-scheduler-monitor" aria-label="Automated Scheduler Monitor">
+              <div id="live-scheduler-body" class="live-scheduler-body">
+                <div class="rt-empty-msg">Loading scheduler telemetry…</div>
+              </div>
+            </section>
+          </details>
+
+          <details class="context-guide live-disclosure">
+            <summary>Ingestion jobs, validation history &amp; diagnostic self-test</summary>
+            <section aria-label="Ingestion Jobs and Benchmark" class="live-jobs-section">
+              <div class="rt-log-wrap">
+                <table class="rt-table">
+                  <thead>
+                    <tr>
+                      <th>Job ID</th>
+                      <th>Trigger · Target</th>
+                      <th>Status</th>
+                      <th>Valid / Received</th>
+                      <th>Updated / LKG</th>
+                      <th>Started (UTC)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="live-jobs-body">
+                    <tr><td colspan="6" class="rt-empty-cell">No ingestion jobs recorded yet.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="live-selftest-row">
+                <span class="muted">Offline diagnostic self-test (uses mock data — does not refresh live elements):</span>
+                <button id="live-run-benchmark-btn" class="rt-btn secondary" type="button">Run 15-Scenario Mock Benchmark</button>
+              </div>
+              <div id="live-benchmark-box" class="live-benchmark-box" hidden></div>
+            </section>
+          </details>
         </div>
       </section>
 
@@ -1308,7 +1337,6 @@
         <div class="cdl-shell">
           <header class="cdl-topbar">
             <div>
-              <span class="eyebrow">RESEARCH WORKBENCH · CLOSED-LOOP TRIAGE</span>
               <h2>Conjunction Decision Lab</h2>
               <p class="cdl-subtitle">Evaluate encounter geometry, estimation uncertainty reduction, and screening decision impact across observation policies.</p>
             </div>
@@ -1325,7 +1353,7 @@
                 <button id="cdl-aud-beginner" class="rt-aud-btn active" type="button">Guided</button>
                 <button id="cdl-aud-researcher" class="rt-aud-btn" type="button">Researcher</button>
               </div>
-              <button id="cdl-mode-sample-btn" class="rt-btn secondary" type="button" title="Toggle isolated sample layout data for UI inspection only">Preview Layout Sample</button>
+              <button id="cdl-mode-sample-btn" class="rt-btn cdl-sample-btn" type="button" title="Toggle isolated sample layout data for UI inspection only">Preview layout sample</button>
               <label id="cdl-truth-toggle-wrap" class="cdl-truth-toggle" hidden>
                 <input id="cdl-truth-toggle" type="checkbox">
                 <span>Show Truth [EVAL]</span>

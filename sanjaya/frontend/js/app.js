@@ -25,6 +25,22 @@ export function setSystemStatusFeedback(statusLabel, { tone = "normal", title = 
   }
 }
 
+export function shouldShowLandingIntro({ search = "", storage = null } = {}) {
+  try {
+    const params = new URLSearchParams(search);
+    if (params.get("intro") === "1") return true;
+    if (params.get("intro") === "0") return false;
+  } catch {
+    // Ignore malformed query strings
+  }
+  try {
+    if (storage && storage.getItem("sanjaya_intro_seen") === "1") return false;
+  } catch {
+    // Storage unavailable (private mode / Node)
+  }
+  return true;
+}
+
 export function createPeriodicStateSyncHandler({
   readJson,
   dashboard,
@@ -196,6 +212,58 @@ async function initialize() {
       <strong>3D view unavailable</strong>
       <small>${error.message}</small>`;
     return;
+  }
+
+  const shell = document.querySelector(".app-shell");
+  const landingOverlay = document.querySelector("#landing-overlay");
+  const enterBtn = document.querySelector("#enter-mission-control");
+  const skipBtn = document.querySelector("#skip-intro-btn");
+  const prefersReducedMotion = Boolean(
+    typeof window !== "undefined"
+    && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches,
+  );
+  let introActive = shouldShowLandingIntro({
+    search: typeof window !== "undefined" ? window.location.search : "",
+    storage: typeof window !== "undefined" ? window.localStorage : null,
+  });
+
+  const completeIntro = ({ immediate = false } = {}) => {
+    if (!introActive) return;
+    introActive = false;
+    try {
+      window.localStorage?.setItem("sanjaya_intro_seen", "1");
+    } catch {
+      // Ignore storage errors
+    }
+    const skipAnim = immediate || prefersReducedMotion;
+    if (landingOverlay) {
+      if (skipAnim) {
+        landingOverlay.hidden = true;
+      } else {
+        landingOverlay.classList.add("leaving");
+        window.setTimeout(() => {
+          landingOverlay.hidden = true;
+          landingOverlay.classList.remove("leaving");
+        }, 480);
+      }
+    }
+    shell?.removeAttribute("data-intro");
+    globe.exitIntroMode?.({ durationMs: skipAnim ? 0 : 1250 });
+  };
+
+  if (introActive) {
+    shell?.setAttribute("data-intro", "active");
+    if (landingOverlay) landingOverlay.hidden = false;
+    globe.setIntroMode?.(true);
+    enterBtn?.addEventListener("click", () => completeIntro({ immediate: false }));
+    skipBtn?.addEventListener("click", () => completeIntro({ immediate: true }));
+    window.addEventListener("keydown", (event) => {
+      if (!introActive) return;
+      if (event.key === "Escape") completeIntro({ immediate: true });
+      else if (event.key === "Enter" && document.activeElement === document.body) {
+        completeIntro({ immediate: false });
+      }
+    });
   }
 
   const dashboard = new Dashboard(globe);

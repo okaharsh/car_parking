@@ -42,6 +42,16 @@ export function formatUtc(value) {
   return new Date(ms).toISOString().replace("T", " ").replace("Z", " UTC").slice(0, 24);
 }
 
+export function formatRiskBandDisplay(band) {
+  const raw = String(band ?? "").trim();
+  const upper = raw.toUpperCase();
+  if (upper.includes("HIGH")) return { label: "High", tone: "tone-high", raw };
+  if (upper.includes("MEDIUM")) return { label: "Medium", tone: "tone-medium", raw };
+  if (upper.includes("LOW")) return { label: "Low", tone: "tone-low", raw };
+  if (upper.includes("MONITOR")) return { label: "Monitor", tone: "tone-monitor", raw };
+  return { label: raw || "Unspecified", tone: "tone-low", raw };
+}
+
 export function formatNumber(value, digits = 3) {
   const number = Number(value);
   return Number.isFinite(number) ? number.toLocaleString("en-US", {
@@ -629,7 +639,19 @@ export class Dashboard {
     this.objectList.innerHTML = "";
     this.listEmpty.hidden = this.filteredObjects.length !== 0;
 
-    for (const record of this.filteredObjects.slice(0, 300)) {
+    const displayed = this.filteredObjects.slice(0, 300);
+    const capNote = document.querySelector("#object-list-cap-note");
+    if (capNote) {
+      if (this.filteredObjects.length > displayed.length) {
+        capNote.hidden = false;
+        capNote.textContent = `Showing ${displayed.length} of ${this.filteredObjects.length} — refine search to narrow`;
+      } else {
+        capNote.hidden = true;
+        capNote.textContent = "";
+      }
+    }
+
+    for (const record of displayed) {
       const identity = normalizeObjectIdentity(record);
       const norad = String(record.NORAD_CAT_ID ?? "");
       const category = classifyCatalogueRecord(record);
@@ -1065,12 +1087,13 @@ export class Dashboard {
       const row = document.createElement("tr");
       if (temp.isHistorical) row.classList.add("historical-row");
       row.dataset.ids = `${event.object_a.norad_cat_id},${event.object_b.norad_cat_id}`;
+      const riskInfo = formatRiskBandDisplay(event.risk_band);
       row.innerHTML = `
         <td>${renderConjunctionPairCellHtml(event)}</td>
         <td>${escapeHtml(formatUtc(event.tca_utc))}<div class="tca-state-row">${temporalBadge}${staleBadge}</div></td>
         <td>${formatNumber(event.miss_distance_km)} km</td>
         <td>${formatNumber(event.relative_velocity_km_s)} km/s</td>
-        <td><span class="risk ${escapeHtml(event.risk_band)}">${escapeHtml(event.risk_band)}</span></td>
+        <td><span class="risk ${escapeHtml(riskInfo.tone)}" title="${escapeHtml(riskInfo.raw)}">${escapeHtml(riskInfo.label)}</span></td>
         <td>›</td>`;
       row.addEventListener("click", () => this.selectEvent(event, row));
       body.appendChild(row);
@@ -1097,7 +1120,10 @@ export class Dashboard {
     document.querySelector("#event-tca").textContent = `${formatUtc(event.tca_utc)} (${temp.isHistorical ? "HISTORICAL" : "UPCOMING"})`;
     document.querySelector("#event-miss").textContent = `${formatNumber(event.miss_distance_km)} km`;
     document.querySelector("#event-relative").textContent = `${formatNumber(event.relative_velocity_km_s)} km/s`;
-    document.querySelector("#event-risk").textContent = event.risk_band;
+    const detailRisk = formatRiskBandDisplay(event.risk_band);
+    const eventRiskEl = document.querySelector("#event-risk");
+    eventRiskEl.textContent = detailRisk.label;
+    eventRiskEl.title = detailRisk.raw;
     const whyEl = document.querySelector("#event-alert-why");
     if (whyEl) {
       const miss = formatNumber(event.miss_distance_km);

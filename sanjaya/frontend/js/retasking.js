@@ -18,6 +18,7 @@ import {
   normalizeComparisonRows,
   normalizeMultiSensorRows,
   normalizeUkfComparisonRows,
+  formatRiskBandLabel,
   riskBandTone,
 } from "./retasking_helpers.js";
 import {
@@ -888,11 +889,11 @@ export class RetaskingController {
       `${sc.name_a || "Object A"} (${sc.norad_a}) ↔ ${sc.name_b || "Object B"} (${sc.norad_b})`;
     document.querySelector("#rt-tca-utc").textContent = formatUtcCompact(base.tca_utc);
     document.querySelector("#rt-sgp4-miss").innerHTML =
-      `${fmt(base.sgp4_screening_miss_km, 3)} km <span class="risk ${escapeHtml(base.sgp4_risk_band)}">${escapeHtml(base.sgp4_risk_band)}</span>`;
+      `${fmt(base.sgp4_screening_miss_km, 3)} km <span class="risk tone-${escapeHtml(riskBandTone(base.sgp4_risk_band))}" title="${escapeHtml(base.sgp4_risk_band || "")}">${escapeHtml(formatRiskBandLabel(base.sgp4_risk_band))}</span>`;
     document.querySelector("#rt-cowell-miss").innerHTML =
       `${fmt(base.cowell_j2_nominal_miss_km, 3)} km <small class="rt-muted">(Δ ${fmt(base.sgp4_vs_cowell_offset_km, 3)})</small>`;
     document.querySelector("#rt-ekf-miss").innerHTML =
-      `${fmt(cur.d_miss_est_km, 3)} km <span class="risk ${escapeHtml(cur.estimated_risk_band)}">${escapeHtml(cur.estimated_risk_band)}</span>`;
+      `${fmt(cur.d_miss_est_km, 3)} km <span class="risk tone-${escapeHtml(riskBandTone(cur.estimated_risk_band))}" title="${escapeHtml(cur.estimated_risk_band || "")}">${escapeHtml(formatRiskBandLabel(cur.estimated_risk_band))}</span>`;
   }
 
   _renderAnomalyPanel() {
@@ -1148,7 +1149,7 @@ export class RetaskingController {
         <div class="rt-decision-row">
           <div class="rt-bar-head">
             <span><strong>${title}</strong> · Est Miss <b>${fmt(snap.d_miss_est_km, 3)} km</b> · H ${fmt(snap.tca_category_entropy_nats, 3)} nats · B ${fmt(snap.tca_boundary_ambiguity_b, 3)}</span>
-            <span class="risk ${escapeHtml(snap.estimated_risk_band)} tone-${tone}">${escapeHtml(snap.estimated_risk_band || "—")}</span>
+            <span class="risk tone-${tone}" title="${escapeHtml(snap.estimated_risk_band || "")}">${escapeHtml(formatRiskBandLabel(snap.estimated_risk_band))}</span>
           </div>
           <div class="rt-prob-bar" data-prob-total="${total.toFixed(6)}">${segs}</div>
           <div class="rt-prob-readout">${escapeHtml(breakdown)}</div>

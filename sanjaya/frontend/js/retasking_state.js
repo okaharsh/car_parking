@@ -325,7 +325,7 @@ export function buildUnifiedSensors(plannerSchedule = null, state = null) {
       constraintsText: [
         s.min_elevation_deg != null ? `El >= ${s.min_elevation_deg}°` : null,
         s.slew_rate_deg_s != null ? `Slew ${s.slew_rate_deg_s}°/s` : null,
-        s.requires_darkness ? "Darkness + sunlit target required" : "Day/night RF/laser capable",
+        s.requires_darkness ? "Darkness + sunlit target required" : "No darkness constraint configured",
       ].filter(Boolean).join(" · "),
     };
   });
