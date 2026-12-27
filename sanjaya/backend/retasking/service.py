@@ -797,6 +797,16 @@ class RetaskingWorkflowService:
                 "pre_vel_rss_std_km_s": round(float(pre_metrics["vel_rss_sigma_km_s"]), 8),
                 "post_vel_rss_std_km_s": round(float(post_metrics["vel_rss_sigma_km_s"]), 8),
                 "posterior_is_psd": bool(post_metrics["is_psd"]),
+                "screening_before": {
+                    "d_miss_est_km": conjunction_before.get("d_miss_est_km"),
+                    "sigma_miss_tca_km": conjunction_before.get("sigma_miss_tca_km"),
+                    "estimated_risk_band": conjunction_before.get("estimated_risk_band"),
+                },
+                "screening_after": {
+                    "d_miss_est_km": self._current_screening.get("d_miss_est_km"),
+                    "sigma_miss_tca_km": self._current_screening.get("sigma_miss_tca_km"),
+                    "estimated_risk_band": self._current_screening.get("estimated_risk_band"),
+                },
                 "candidate_scores": rec["candidate_scores"],
             }
             self._observation_log.append(obs_record)

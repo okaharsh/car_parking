@@ -47,6 +47,61 @@ import {
   renderTargetTableRowsHtml,
 } from "./retasking_components.js";
 
+function parsePositiveNorad(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+export function parseRetaskingPairContext(input) {
+  if (!input) return null;
+  const isEvent = typeof input === "object" && ("object_a" in input || "object_b" in input);
+  const rawA = isEvent ? input?.object_a?.norad_cat_id : input?.noradA ?? input?.norad_a;
+  const rawB = isEvent ? input?.object_b?.norad_cat_id : input?.noradB ?? input?.norad_b;
+  const noradA = parsePositiveNorad(rawA);
+  const noradB = parsePositiveNorad(rawB);
+  if (noradA == null || noradB == null || noradA === noradB) return null;
+
+  const isReplayPair = (noradA === 30802 && noradB === 33741) || (noradA === 33741 && noradB === 30802);
+  const nameA = isEvent ? (input?.object_a?.object_name || null) : (input?.nameA || null);
+  const nameB = isEvent ? (input?.object_b?.object_name || null) : (input?.nameB || null);
+  const cosparA = isEvent ? (input?.object_a?.object_id || null) : (input?.cosparA || null);
+  const cosparB = isEvent ? (input?.object_b?.object_id || null) : (input?.cosparB || null);
+  const epochA = isEvent ? (input?.object_a?.epoch || null) : (input?.epochA || null);
+  const epochB = isEvent ? (input?.object_b?.epoch || null) : (input?.epochB || null);
+  const pairFreshness = isEvent ? (input?.pair_elements_freshness || null) : (input?.pairFreshness || null);
+  const freshnessA = isEvent
+    ? (input?.object_a?.data_freshness || input?.object_a?.freshness_status || pairFreshness || null)
+    : (input?.freshnessA || pairFreshness || null);
+  const freshnessB = isEvent
+    ? (input?.object_b?.data_freshness || input?.object_b?.freshness_status || pairFreshness || null)
+    : (input?.freshnessB || pairFreshness || null);
+  const tcaUtc = isEvent ? (input?.tca_utc || null) : (input?.tcaUtc || input?.tca || null);
+  const missRaw = isEvent ? input?.miss_distance_km : input?.missDistanceKm;
+  const velRaw = isEvent ? input?.relative_velocity_km_s : input?.relativeVelocityKmS;
+  const missDistanceKm = Number.isFinite(Number(missRaw)) && missRaw !== null && missRaw !== "" ? Number(missRaw) : null;
+  const relativeVelocityKmS = Number.isFinite(Number(velRaw)) && velRaw !== null && velRaw !== "" ? Number(velRaw) : null;
+  const riskBand = isEvent ? (input?.risk_band || null) : (input?.riskBand || null);
+
+  return {
+    noradA,
+    noradB,
+    nameA: nameA ? String(nameA) : null,
+    nameB: nameB ? String(nameB) : null,
+    cosparA: cosparA ? String(cosparA) : null,
+    cosparB: cosparB ? String(cosparB) : null,
+    epochA: epochA ? String(epochA) : null,
+    epochB: epochB ? String(epochB) : null,
+    freshnessA: freshnessA ? String(freshnessA) : null,
+    freshnessB: freshnessB ? String(freshnessB) : null,
+    pairFreshness: pairFreshness ? String(pairFreshness) : null,
+    tcaUtc: tcaUtc ? String(tcaUtc) : null,
+    missDistanceKm,
+    relativeVelocityKmS,
+    riskBand: riskBand ? String(riskBand) : null,
+    isReplayPair,
+  };
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -136,6 +191,11 @@ export class RetaskingController {
     this.plannerError = null;
     this.uiPrefs = loadUiPrefs();
     this.selectedOpportunityId = null;
+    this.linkedPair = null;
+    this.onBackToConjunctions = null;
+    this.onClearLinkedPair = null;
+    this.lastObservationResult = null;
+    this.observationFeedback = null;
     this._flashTimer = null;
   }
 
@@ -281,6 +341,14 @@ export class RetaskingController {
       this._renderRedesignedSections();
     });
 
+    document.querySelector("#rt-linked-pair-banner")?.addEventListener("click", (evt) => {
+      if (evt.target?.closest?.("[data-rt-back-conjunctions]")) {
+        this.onBackToConjunctions?.();
+      } else if (evt.target?.closest?.("[data-rt-open-ref-pair]")) {
+        this.switchToReferencePair();
+      }
+    });
+
     // Interactive SVG hover tooltips across all mission visualizations
     const workspace = document.querySelector("#retasking-workspace");
     if (workspace) {
@@ -351,9 +419,146 @@ export class RetaskingController {
     });
   }
 
+  setSelectedConjunctionContext(eventOrParams) {
+    const parsed = parseRetaskingPairContext(eventOrParams);
+    this.linkedPair = parsed;
+    this._renderLinkedPairBanner();
+    if (parsed && this.globe?.highlightObjects) {
+      this.globe.highlightObjects([parsed.noradA, parsed.noradB]);
+    }
+    return parsed;
+  }
+
+  switchToReferencePair() {
+    this.linkedPair = null;
+    this.onClearLinkedPair?.();
+    this._renderLinkedPairBanner();
+    return this.onViewActivated();
+  }
+
+  _renderLinkedPairBanner() {
+    const banner = document.querySelector("#rt-linked-pair-banner");
+    const ws = document.querySelector("#retasking-workspace");
+    const rail = document.querySelector("#retasking-rail");
+    const isUnsupported = Boolean(this.linkedPair && !this.linkedPair.isReplayPair);
+
+    ws?.classList?.toggle?.("is-pair-unsupported", isUnsupported);
+    rail?.classList?.toggle?.("is-pair-unsupported", isUnsupported);
+
+    if (!banner) return;
+    if (!this.linkedPair) {
+      banner.hidden = true;
+      banner.innerHTML = "";
+      return;
+    }
+    const p = this.linkedPair;
+    const labelA = p.nameA ? `${escapeHtml(p.nameA)} (${p.noradA})` : `NORAD ${p.noradA}`;
+    const labelB = p.nameB ? `${escapeHtml(p.nameB)} (${p.noradB})` : `NORAD ${p.noradB}`;
+    const metaParts = [];
+    if (p.tcaUtc) metaParts.push(`TCA ${formatUtcCompact(p.tcaUtc)}`);
+    if (p.missDistanceKm != null) metaParts.push(`Miss ${fmt(p.missDistanceKm, 3)} km`);
+    if (p.relativeVelocityKmS != null) metaParts.push(`Rel vel ${fmt(p.relativeVelocityKmS, 2)} km/s`);
+    if (p.riskBand) metaParts.push(`Band: ${formatRiskBandLabel(p.riskBand)}`);
+
+    banner.hidden = false;
+    if (p.isReplayPair) {
+      banner.className = "rt-linked-pair-banner is-replay";
+      banner.innerHTML = `
+        <div><strong>Selected from Conjunction Watch:</strong> ${labelA} ↔ ${labelB}</div>
+        ${metaParts.length ? `<span class="rt-linked-pair-meta">${escapeHtml(metaParts.join(" · "))}</span>` : ""}
+        <span class="rt-linked-pair-note">Matched to the calibrated simulated LiDAR/EKF replay pair below (NORAD 30802 ↔ 33741).</span>`;
+      return;
+    }
+
+    const renderFreshnessChip = (val) => {
+      if (!val) return `<span class="rt-fresh-tag is-unknown">Not available</span>`;
+      const norm = String(val).toUpperCase();
+      const cls = norm.includes("FRESH") ? "is-fresh" : (norm.includes("AGING") ? "is-aging" : (norm.includes("STALE") ? "is-stale" : "is-unknown"));
+      const label = norm.includes("FRESH") ? "Fresh" : (norm.includes("AGING") ? "Aging" : (norm.includes("STALE") ? "Stale" : String(val)));
+      return `<span class="rt-fresh-tag ${cls}" title="${escapeHtml(val)}">${escapeHtml(label)}</span>`;
+    };
+    const renderObjCard = (role, name, norad, cospar, epoch, freshness) => `
+      <div class="rt-handoff-obj">
+        <div class="rt-handoff-obj-head">
+          <span class="rt-handoff-role">${escapeHtml(role)}</span>
+          ${renderFreshnessChip(freshness)}
+        </div>
+        <strong class="rt-handoff-obj-name">${escapeHtml(name || `NORAD ${norad}`)}</strong>
+        <dl class="rt-handoff-obj-meta">
+          <div><dt>NORAD ID</dt><dd>${escapeHtml(norad)}</dd></div>
+          <div><dt>COSPAR ID</dt><dd>${cospar ? escapeHtml(cospar) : "Not available"}</dd></div>
+          <div><dt>Orbit Epoch (UTC)</dt><dd>${epoch ? escapeHtml(formatUtcCompact(epoch)) : "Not available"}</dd></div>
+          <div><dt>Data Freshness</dt><dd>${freshness ? escapeHtml(freshness) : "Not available"}</dd></div>
+        </dl>
+      </div>`;
+
+    banner.className = "rt-linked-pair-banner is-inspection is-unsupported";
+    banner.innerHTML = `
+      <div class="rt-linked-pair-head">
+        <div>
+          <span class="eyebrow">SELECTED CONJUNCTION · INSPECTION SUMMARY</span>
+          <strong class="rt-linked-pair-title">${labelA} ↔ ${labelB}</strong>
+        </div>
+        <span class="rt-chip warn">INSPECTION ONLY · NOT RETASKED</span>
+      </div>
+      <p class="rt-linked-pair-note">This conjunction is available for inspection, but cannot enter the current retasking replay because the backend is calibrated to a different reference pair.</p>
+      <div class="rt-obs-grid rt-handoff-metrics">
+        <div class="rt-obs-cell">
+          <span>TCA (UTC)</span>
+          <strong>${p.tcaUtc ? escapeHtml(formatUtcCompact(p.tcaUtc)) : "Not available"}</strong>
+          <small>Predicted closest approach</small>
+        </div>
+        <div class="rt-obs-cell">
+          <span>Miss Distance</span>
+          <strong>${p.missDistanceKm != null ? `${fmt(p.missDistanceKm, 3)} km` : "Not available"}</strong>
+          <small>SGP4 screening estimate</small>
+        </div>
+        <div class="rt-obs-cell">
+          <span>Relative Velocity</span>
+          <strong>${p.relativeVelocityKmS != null ? `${fmt(p.relativeVelocityKmS, 2)} km/s` : "Not available"}</strong>
+          <small>At TCA</small>
+        </div>
+        <div class="rt-obs-cell">
+          <span>Screening Band</span>
+          <strong title="${escapeHtml(p.riskBand || "")}">${p.riskBand ? escapeHtml(formatRiskBandLabel(p.riskBand)) : "Not available"}</strong>
+          <small>No operational Pc claimed</small>
+        </div>
+      </div>
+      <div class="rt-handoff-objects">
+        ${renderObjCard("Object A", p.nameA, p.noradA, p.cosparA, p.epochA, p.freshnessA)}
+        ${renderObjCard("Object B", p.nameB, p.noradB, p.cosparB, p.epochB, p.freshnessB)}
+      </div>
+      <div class="rt-handoff-compare">
+        <div class="rt-handoff-compare-item is-selected">
+          <span>Selected Inspection Pair (Not Retasked)</span>
+          <strong>${labelA} ↔ ${labelB}</strong>
+          <small>Highlighted on the globe for geometry inspection only. No simulated observations or EKF updates run for this pair.</small>
+        </div>
+        <div class="rt-handoff-compare-item is-calibrated">
+          <span>Calibrated Retasking Replay Pair</span>
+          <strong>FENGYUN 1C DEB (30802) ↔ FENGYUN 1C DEB (33741)</strong>
+          <small>Fixed Dec-7 Almaty LiDAR/EKF benchmark fixture. No substitution has been made.</small>
+        </div>
+      </div>
+      <div class="rt-linked-pair-actions">
+        <button class="rt-btn secondary" type="button" data-rt-back-conjunctions>← Back to Conjunction Watch</button>
+        <button class="rt-btn primary" type="button" data-rt-open-ref-pair>Open Calibrated Reference Pair (30802 ↔ 33741)</button>
+      </div>`;
+  }
+
   async onViewActivated() {
+    this._renderLinkedPairBanner();
+    if (this.linkedPair && !this.linkedPair.isReplayPair) {
+      if (this.globe?.highlightObjects) {
+        this.globe.highlightObjects([this.linkedPair.noradA, this.linkedPair.noradB]);
+      }
+      return;
+    }
     if (!this.backendAvailable) {
       this._renderErrorState();
+      if (this.linkedPair) {
+        this.globe?.highlightObjects([this.linkedPair.noradA, this.linkedPair.noradB]);
+      }
       return;
     }
     if (!this.initialized) {
@@ -361,7 +566,9 @@ export class RetaskingController {
     } else {
       await this.refreshState();
     }
-    if (this.state?.scenario) {
+    if (this.linkedPair) {
+      this.globe?.highlightObjects([this.linkedPair.noradA, this.linkedPair.noradB]);
+    } else if (this.state?.scenario) {
       this.globe?.highlightObjects([this.state.scenario.norad_a, this.state.scenario.norad_b]);
     }
   }
@@ -462,29 +669,73 @@ export class RetaskingController {
       });
       this.state = state;
       this.comparison = comparison;
+      this.lastObservationResult = null;
+      this.observationFeedback = null;
       this.initialized = true;
       this._syncFormFromSession(state.session_config);
       this.render();
     });
   }
 
+  _setObservationFeedback(message, tone = "busy") {
+    this.observationFeedback = message ? { message, tone } : null;
+    const el = document.querySelector("#rt-observe-feedback");
+    if (!el) return;
+    if (!message) {
+      el.hidden = true;
+      el.textContent = "";
+      el.className = "rt-observe-feedback";
+      return;
+    }
+    el.hidden = false;
+    el.textContent = message;
+    el.className = `rt-observe-feedback is-${tone}`;
+  }
+
   async executeNextObservation() {
     if (!this.backendAvailable) return;
+    this._setObservationFeedback("Executing simulated LiDAR observation & EKF update…", "busy");
     await this._withLock("EXECUTING OBS", async () => {
-      const obsRes = await fetchJsonStrict("/api/retasking/observe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const [state, conj] = await Promise.all([
-        fetchJsonStrict("/api/retasking/state"),
-        fetchJsonStrict("/api/retasking/conjunction"),
-      ]);
-      this.state = { ...state, conjunction: conj };
-      if (!obsRes.executed) {
-        this.lastError = obsRes.reason || "Observation not executed.";
+      try {
+        const obsRes = await fetchJsonStrict("/api/retasking/observe", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        this.lastObservationResult = obsRes;
+        const [state, conj] = await Promise.all([
+          fetchJsonStrict("/api/retasking/state"),
+          fetchJsonStrict("/api/retasking/conjunction"),
+        ]);
+        this.state = { ...state, conjunction: conj };
+        if (obsRes.executed && obsRes.observation) {
+          const redKm = obsRes.ekf_update?.pos_rss_reduction_km;
+          const sigmaPre = obsRes.conjunction_before?.sigma_miss_tca_km;
+          const sigmaPost = obsRes.conjunction_after?.sigma_miss_tca_km;
+          const deltaMissSigma = (Number.isFinite(Number(sigmaPre)) && Number.isFinite(Number(sigmaPost)))
+            ? Number(sigmaPost) - Number(sigmaPre)
+            : null;
+          const redText = Number.isFinite(Number(redKm))
+            ? ` · pos σ ${Number(redKm) >= 0 ? "-" : "+"}${Math.abs(Number(redKm)).toFixed(3)} km`
+            : "";
+          const missSigmaText = deltaMissSigma != null
+            ? ` · miss σ ${deltaMissSigma >= 0 ? "+" : "-"}${Math.abs(deltaMissSigma).toFixed(3)} km${deltaMissSigma > 0 ? " (expanded)" : ""}`
+            : "";
+          const tone = deltaMissSigma != null && deltaMissSigma > 0 ? "mixed" : "ok";
+          this._setObservationFeedback(
+            `Completed: NORAD ${obsRes.observation.norad_id} (slot ${obsRes.slot})${redText}${missSigmaText}`,
+            tone,
+          );
+        } else {
+          this.lastError = obsRes.reason || "Observation not executed.";
+          this._setObservationFeedback(this.lastError, "error");
+        }
+        this.render();
+      } catch (err) {
+        const msg = err?.message || "Observation request failed.";
+        this._setObservationFeedback(`Failed: ${msg}`, "error");
+        throw err;
       }
-      this.render();
     });
   }
 
@@ -2233,7 +2484,7 @@ export class RetaskingController {
 
     if (sensStrip && plan?.sensors_status) {
       sensStrip.innerHTML = plan.sensors_status
-        .map((s) => `<span class="rt-ms-pill ${s.available ? "cyan" : "alert"}"><strong>${escapeHtml(s.sensor_type.toUpperCase())} (${escapeHtml(s.station.split("_")[0])})</strong> Cap ${s.assigned_observations}/${s.max_observations} · Rem ${s.remaining_capacity} · ${s.available ? "SIMULATED AVAIL" : "OFFLINE"}</span>`)
+        .map((s) => `<span class="rt-ms-pill ${s.available ? "cyan" : "alert"}"><strong>${escapeHtml(s.sensor_type.toUpperCase())} (${escapeHtml(String(s.station || "Sensor").split("_")[0])})</strong> Cap ${s.assigned_observations}/${s.max_observations} · Rem ${s.remaining_capacity} · ${s.available ? "SIMULATED AVAIL" : "OFFLINE"}</span>`)
         .join("");
     }
 
@@ -2320,6 +2571,147 @@ export class RetaskingController {
     });
   }
 
+  _renderOverviewObservationResult() {
+    const el = document.querySelector("#rt-ov-last-obs");
+    if (!el) return;
+    if (this.observationFeedback) {
+      this._setObservationFeedback(this.observationFeedback.message, this.observationFeedback.tone);
+    }
+
+    const obsLog = Array.isArray(this.state?.observation_log) ? this.state.observation_log : [];
+    const res = this.lastObservationResult;
+    const latestObs = res?.observation || (obsLog.length ? obsLog[obsLog.length - 1] : null);
+
+    if (!res && !latestObs) {
+      el.hidden = true;
+      el.innerHTML = "";
+      return;
+    }
+
+    if (res && !res.executed) {
+      el.hidden = false;
+      el.className = "rt-ov-last-obs is-warn";
+      el.innerHTML = `
+        <div class="rt-ov-last-obs-head">
+          <strong>Observation Not Executed (Slot ${escapeHtml(res.slot ?? "—")})</strong>
+          <span class="sim-pill">SIMULATED</span>
+        </div>
+        <p class="rt-ov-last-obs-next">${escapeHtml(res.reason || "No return received or sensor unavailable; filter state unchanged.")}</p>`;
+      return;
+    }
+
+    const ekf = res?.ekf_update || {};
+    const prePos = latestObs.pre_pos_rss_std_km ?? ekf.pre_pos_rss_std_km;
+    const postPos = latestObs.post_pos_rss_std_km ?? ekf.post_pos_rss_std_km;
+    const redKm = ekf.pos_rss_reduction_km != null
+      ? Number(ekf.pos_rss_reduction_km)
+      : Number.isFinite(Number(prePos)) && Number.isFinite(Number(postPos))
+        ? Number(prePos) - Number(postPos)
+        : null;
+    const zMeas = Array.isArray(latestObs.z_meas) && latestObs.z_meas.length ? `${fmt(latestObs.z_meas[0], 3)} km` : "—";
+    const hPred = Array.isArray(latestObs.h_pred) && latestObs.h_pred.length ? `${fmt(latestObs.h_pred[0], 3)} km` : "—";
+    const conjBefore = res?.conjunction_before || latestObs.screening_before || {};
+    const conjAfter = res?.conjunction_after || latestObs.screening_after || {};
+    const missBefore = conjBefore.d_miss_est_km;
+    const missAfter = conjAfter.d_miss_est_km;
+    const sigmaBefore = conjBefore.sigma_miss_tca_km;
+    const sigmaAfter = conjAfter.sigma_miss_tca_km;
+    const hasMissDelta = Number.isFinite(Number(missBefore)) && Number.isFinite(Number(missAfter));
+    const hasSigmaDelta = Number.isFinite(Number(sigmaBefore)) && Number.isFinite(Number(sigmaAfter));
+    const deltaMiss = hasMissDelta ? Number(missAfter) - Number(missBefore) : null;
+    const deltaMissSigma = hasSigmaDelta ? Number(sigmaAfter) - Number(sigmaBefore) : null;
+    const posReduced = redKm != null && redKm > 0;
+    const missSigmaWorsened = deltaMissSigma != null && deltaMissSigma > 0;
+    const missSigmaReduced = deltaMissSigma != null && deltaMissSigma < 0;
+    const missWorsened = deltaMiss != null && deltaMiss < 0;
+    const bandBefore = conjBefore.estimated_risk_band;
+    const bandAfter = conjAfter.estimated_risk_band;
+    const hasBand = bandBefore != null || bandAfter != null;
+    const bandDisplay = bandBefore && bandAfter
+      ? `${formatRiskBandLabel(bandBefore)} → ${formatRiskBandLabel(bandAfter)}`
+      : bandAfter != null
+        ? formatRiskBandLabel(bandAfter)
+        : "Not available";
+
+    let cardToneClass = "";
+    let interpClass = "";
+    let interpText = "";
+    if (posReduced && (missSigmaWorsened || missWorsened)) {
+      cardToneClass = " is-mixed";
+      interpClass = " is-mixed";
+      const details = [];
+      if (missSigmaWorsened) details.push(`miss-distance uncertainty increased (+${fmt(Math.abs(deltaMissSigma), 3)} km)`);
+      if (missWorsened) details.push(`predicted miss distance decreased (${fmt(deltaMiss, 3)} km closer)`);
+      interpText = `Mixed result: local EKF position σ decreased (-${fmt(Math.abs(redKm), 3)} km), but ${details.join(" and ")}. Do not interpret as an overall collision-risk reduction.`;
+    } else if (!posReduced && (missSigmaWorsened || missWorsened)) {
+      cardToneClass = " is-warn";
+      interpClass = " is-warn";
+      const details = [];
+      if (missSigmaWorsened) details.push(`miss-distance uncertainty increased (+${fmt(Math.abs(deltaMissSigma), 3)} km)`);
+      if (missWorsened) details.push(`predicted miss distance decreased (${fmt(deltaMiss, 3)} km closer)`);
+      interpText = `Screening metrics worsened (${details.join("; ")}) and local EKF position σ did not decrease. Not an overall collision-risk reduction.`;
+    } else if (posReduced && missSigmaReduced) {
+      interpClass = " is-improved";
+      interpText = `Local EKF position σ (-${fmt(Math.abs(redKm), 3)} km) and propagated miss-distance uncertainty (-${fmt(Math.abs(deltaMissSigma), 3)} km) both decreased. No operational collision probability (Pc) is claimed.`;
+    } else if (!hasSigmaDelta || !hasMissDelta) {
+      interpText = "One or more pre/post TCA screening metrics are Not available for this logged observation.";
+    }
+
+    const posCellClass = posReduced ? "is-improved" : (redKm != null && redKm < 0 ? "is-worsened" : "");
+    const missCellClass = missWorsened ? "is-worsened" : "";
+    const scrCellClass = missSigmaWorsened ? "is-worsened" : (missSigmaReduced ? "is-improved" : "");
+
+    const nextRec = this.state?.next_recommendation || {};
+    const sc = this.state?.scenario || {};
+    const nextText = nextRec.can_observe && nextRec.selected_norad_id
+      ? `Next recommended: NORAD ${nextRec.selected_norad_id} (${nextRec.selected_target === "object_a" ? sc.name_a || "Object A" : sc.name_b || "Object B"})`
+      : this.state?.progress?.pass_complete
+        ? "Pass window completed — no further slots remain."
+        : (nextRec.reason || "No further immediate observation eligible.");
+
+    el.hidden = false;
+    el.className = `rt-ov-last-obs${cardToneClass}`;
+    el.innerHTML = `
+      <div class="rt-ov-last-obs-head">
+        <strong>Latest Observation Result · NORAD ${escapeHtml(latestObs.norad_id ?? "—")} · ${escapeHtml(sc.station?.name || "Almaty")} LiDAR</strong>
+        <span class="sim-pill">SIMULATED · EKF UPDATED</span>
+      </div>
+      <div class="rt-obs-grid">
+        <div class="rt-obs-cell">
+          <span>Timestamp (UTC)</span>
+          <strong>${latestObs.timestamp_utc ? escapeHtml(formatUtcCompact(latestObs.timestamp_utc)) : "Not available"}</strong>
+          <small>Slot ${escapeHtml(latestObs.slot ?? "—")} · El ${fmt(latestObs.elevation_deg, 1)}°</small>
+        </div>
+        <div class="rt-obs-cell">
+          <span>Simulated Measurement</span>
+          <strong>${escapeHtml(zMeas)}</strong>
+          <small>Pred ${escapeHtml(hPred)} · NIS ${fmt(latestObs.nis, 3)}</small>
+        </div>
+        <div class="rt-obs-cell ${posCellClass}">
+          <span>Position Uncertainty (Before → After)</span>
+          <strong>${Number.isFinite(Number(prePos)) && Number.isFinite(Number(postPos)) ? `${fmt(prePos, 3)} → ${fmt(postPos, 3)} km` : "Not available"}</strong>
+          <small>${redKm != null ? `Local Δ: ${redKm >= 0 ? "-" : "+"}${fmt(Math.abs(redKm), 3)} km (${redKm > 0 ? "reduced" : "expanded"})` : "Not available"}</small>
+        </div>
+        <div class="rt-obs-cell ${missCellClass}">
+          <span>Screening Miss Distance (Before → After)</span>
+          <strong>${hasMissDelta ? `${fmt(missBefore, 3)} → ${fmt(missAfter, 3)} km` : "Not available"}</strong>
+          <small>${hasMissDelta ? `Δ ${deltaMiss >= 0 ? "+" : "-"}${fmt(Math.abs(deltaMiss), 3)} km (${missWorsened ? "closer" : "farther"})` : "Not available"}</small>
+        </div>
+        <div class="rt-obs-cell ${scrCellClass}">
+          <span>Miss-Distance Uncertainty (Before → After)</span>
+          <strong>${hasSigmaDelta ? `${fmt(sigmaBefore, 3)} → ${fmt(sigmaAfter, 3)} km` : "Not available"}</strong>
+          <small>${hasSigmaDelta ? `Miss σ Δ: ${deltaMissSigma >= 0 ? "+" : "-"}${fmt(Math.abs(deltaMissSigma), 3)} km (${missSigmaWorsened ? "expanded" : "reduced"})` : "Not available"}</small>
+        </div>
+        <div class="rt-obs-cell">
+          <span>Screening Risk Band (Before → After)</span>
+          <strong title="${escapeHtml([bandBefore, bandAfter].filter(Boolean).join(" -> "))}">${escapeHtml(bandDisplay)}</strong>
+          <small>${hasBand ? "Prototype distance band (no Pc)" : `PSD: ${latestObs.posterior_is_psd ? "OK" : "Not available"}`}</small>
+        </div>
+      </div>
+      ${interpText ? `<p class="rt-obs-interpretation${interpClass}">${escapeHtml(interpText)}</p>` : ""}
+      <p class="rt-ov-last-obs-next">${escapeHtml(nextText)} · Executed observations: <b>${escapeHtml(this.state?.progress?.total_observations_executed ?? obsLog.length)}</b> · Remaining budget: <b>${escapeHtml(this.state?.progress?.budget_remaining ?? "—")}</b></p>`;
+  }
+
   _renderRedesignedSections() {
     const kpisEl = document.querySelector("#rt-overview-kpis");
     if (!kpisEl && !document.querySelector("#rt-targets-unified-body") && !document.querySelector("#rt-sensors-cards")) {
@@ -2350,17 +2742,35 @@ export class RetaskingController {
     }
 
     // --- SECTION A: OVERVIEW ---
+    this._renderOverviewObservationResult();
+
     if (kpisEl) {
       const m = model.overviewMetrics;
-      const utilPct = m.observationBudget > 0 && m.scheduledObservations != null
-        ? Math.round((m.scheduledObservations / m.observationBudget) * 100)
+      const execUtilPct = m.executionBudget > 0 && m.executedObservations != null
+        ? Math.round((m.executedObservations / m.executionBudget) * 100)
         : null;
+      const executedCap = m.budgetRemaining != null
+        ? `${m.plannedObservations} planned · ${m.budgetRemaining} remaining`
+        : `${m.plannedObservations} planned in schedule`;
+      const eigCaption = m.totalMeasuredPosReductionKm != null
+        ? `Predicted gain (pre-obs) · Actual Δ pos σ: -${fmt(m.totalMeasuredPosReductionKm, 3)} km`
+        : "Predicted EIG (pre-observation)";
       kpisEl.innerHTML = [
         renderMetricCardHtml({ label: "Needs Attention", value: m.targetsNeedingAttention, tone: m.targetsNeedingAttention > 0 ? "warn" : "ok", caption: `Out of ${m.activeTargets} tracked objects` }),
         renderMetricCardHtml({ label: "Sensor Opps", value: m.availableOpportunities, unit: m.totalOpportunities != null ? `/ ${m.totalOpportunities}` : "", caption: "Feasible visibility windows" }),
-        renderMetricCardHtml({ label: "Recommended Obs", value: m.recommendedObservations, tone: "cyan", caption: "Priority sensor assignments" }),
-        renderMetricCardHtml({ label: "Expected EIG", value: m.expectedInfoGainNats != null ? fmt(m.expectedInfoGainNats, 3) : null, unit: "nats", tone: "cyan", caption: "Expected screening uncertainty reduction" }),
-        renderMetricCardHtml({ label: "Utilization", value: utilPct != null ? `${utilPct}%` : null, tone: "normal", caption: m.observationBudget != null ? `${m.scheduledObservations} / ${m.observationBudget} budget slots` : "Budget pending" }),
+        renderMetricCardHtml({
+          label: "Executed / Budget",
+          value: m.executionBudget != null ? `${m.executedObservations} / ${m.executionBudget}` : m.executedObservations,
+          tone: m.executedObservations > 0 ? "ok" : "cyan",
+          caption: executedCap,
+        }),
+        renderMetricCardHtml({ label: "Expected EIG", value: m.expectedInfoGainNats != null ? fmt(m.expectedInfoGainNats, 3) : null, unit: "nats", tone: "cyan", caption: eigCaption }),
+        renderMetricCardHtml({
+          label: "Executed Usage",
+          value: execUtilPct != null ? `${execUtilPct}%` : null,
+          tone: execUtilPct > 0 ? "ok" : "normal",
+          caption: m.executionBudget != null ? `${m.executedObservations} completed of ${m.executionBudget} budget` : "Budget pending",
+        }),
       ].join("");
     }
 
@@ -2389,20 +2799,36 @@ export class RetaskingController {
         <ul class="rt-narr-list">${model.narrative.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`;
     }
 
+    const execCount = model.overviewMetrics.executedObservations || 0;
+    const prioTag = document.querySelector("#rt-ov-prio-tag");
+    if (prioTag) prioTag.textContent = execCount > 0 ? `PLANNED · ${execCount} OBS DONE` : "PLANNED";
+    const sensorTag = document.querySelector("#rt-ov-sensor-tag");
+    if (sensorTag) sensorTag.textContent = execCount > 0 ? `PLANNED VS ${execCount} COMPLETED` : "PLANNED (0 COMPLETED)";
+    const utilTag = document.querySelector("#rt-ov-util-tag");
+    if (utilTag) utilTag.textContent = `${execCount} EXECUTED`;
+
     const ovSensorsEl = document.querySelector("#rt-ov-sensors-viz");
     if (ovSensorsEl) {
       const slices = model.sensors.map((s) => ({
-        label: s.label.split(" ")[0],
+        label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
         value: s.assignedObservations || 0,
         color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
       }));
       const mode = vm.overviewSensors || "chart";
+      const obsLog = Array.isArray(this.state?.observation_log) ? this.state.observation_log : [];
       const bodyHtml = mode === "table"
-        ? `<table class="rt-table"><thead><tr><th>Sensor</th><th>Feasible Opps</th><th>Scheduled</th><th>Remaining Cap</th></tr></thead><tbody>${model.sensors.map((s) => `<tr><td><b>${escapeHtml(s.label)}</b></td><td>${s.feasibleCount}</td><td>${s.assignedObservations}</td><td>${s.remainingCapacity ?? "Not available"}</td></tr>`).join("")}</tbody></table>`
-        : renderDonutChartSvg(slices, { centerLabel: "Obs", unit: "obs", loading: this.plannerInFlight });
+        ? `<table class="rt-table"><thead><tr><th>Sensor</th><th>Feasible</th><th>Planned</th><th>Completed</th><th>Remaining Cap</th></tr></thead><tbody>${model.sensors.map((s) => {
+          const done = s.sensorType === "lidar" ? obsLog.length : 0;
+          return `<tr><td><b>${escapeHtml(s.label)}</b></td><td>${s.feasibleCount}</td><td>${s.assignedObservations}</td><td>${done}</td><td>${s.remainingCapacity ?? "Not available"}</td></tr>`;
+        }).join("")}</tbody></table>`
+        : renderDonutChartSvg(slices, {
+          centerLabel: execCount > 0 ? `${execCount} done` : "Planned",
+          unit: "planned",
+          loading: this.plannerInFlight,
+        });
       ovSensorsEl.innerHTML = wrapChartContainer({
-        title: "Observation Distribution by Sensor",
-        subtitle: "How the planned observation budget is allocated across sensor assets",
+        title: "Planned Sensor Allocation",
+        subtitle: `Planned assignments vs ${execCount} completed simulated observation(s)`,
         units: "observations",
         bodyHtml,
       });
@@ -2419,11 +2845,13 @@ export class RetaskingController {
         note: t.objectName,
       }));
       const bodyHtml = mode === "table"
-        ? `<table class="rt-table"><thead><tr><th>Track</th><th>Priority</th><th>Pos σ (km)</th><th>Status</th></tr></thead><tbody>${model.filteredTargets.map((t) => `<tr><td><b>${escapeHtml(t.trackId)}</b></td><td>${t.priorityScore != null ? fmt(t.priorityScore, 3) : "Not available"}</td><td>${t.posSigmaKm != null ? fmt(t.posSigmaKm, 3) : "Not available"}</td><td>${escapeHtml(t.anomalyClassification)}</td></tr>`).join("")}</tbody></table>`
+        ? `<table class="rt-table"><thead><tr><th>Track</th><th>Planned Priority</th><th>Pos σ (km)</th><th>Status</th></tr></thead><tbody>${model.filteredTargets.map((t) => `<tr><td><b>${escapeHtml(t.trackId)}</b></td><td>${t.priorityScore != null ? fmt(t.priorityScore, 3) : "Not available"}</td><td>${t.posSigmaKm != null ? fmt(t.posSigmaKm, 3) : "Not available"}</td><td>${escapeHtml(t.anomalyClassification)}</td></tr>`).join("")}</tbody></table>`
         : renderHorizontalBarChartSvg(barItems, { unit: "", maxValue: 1.0, loading: this.plannerInFlight, emptyText: "Run optimal schedule to compute target priority scores." });
       ovPrioEl.innerHTML = wrapChartContainer({
         title: "Target Priority Comparison",
-        subtitle: "Relative urgency combining uncertainty, growth, conjunction, and diagnostics",
+        subtitle: execCount > 0
+          ? `Pre-observation planned scores · ${execCount} simulated obs executed (re-run schedule to recompute)`
+          : "Pre-observation planned urgency combining uncertainty, growth, and conjunction relevance",
         units: "0–1 priority score",
         bodyHtml,
       });
@@ -2431,11 +2859,12 @@ export class RetaskingController {
 
     const ovUtilEl = document.querySelector("#rt-ov-utilization-viz");
     if (ovUtilEl) {
+      const m = model.overviewMetrics;
       ovUtilEl.innerHTML = wrapChartContainer({
-        title: "Schedule Budget Utilization",
-        subtitle: "Share of global observation capacity committed to feasible windows",
-        units: "observations (%)",
-        bodyHtml: renderUtilizationGaugeHtml(model.overviewMetrics.scheduledObservations, model.overviewMetrics.observationBudget),
+        title: "Executed Budget Utilization",
+        subtitle: `${m.executedObservations} executed of ${m.executionBudget ?? "—"} budget · ${m.plannedObservations} planned in schedule`,
+        units: "completed obs (%)",
+        bodyHtml: renderUtilizationGaugeHtml(m.executedObservations, m.executionBudget),
       });
     }
 
@@ -2489,12 +2918,12 @@ export class RetaskingController {
       const sMode = vm.sensorsView || "matrix";
       if (sMode === "chart") {
         const oppSlices = model.sensors.map((s) => ({
-          label: s.label.split(" ")[0],
+          label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
           value: s.feasibleCount,
           color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
         }));
         const capBars = model.sensors.map((s) => ({
-          label: s.label.split(" ")[0],
+          label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
           value: s.feasibleCount,
           color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
           digits: 0,

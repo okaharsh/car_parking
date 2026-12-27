@@ -481,6 +481,21 @@ export function buildUnifiedRetaskingModel({
   const scheduledObsCount = plannerSchedule
     ? schedule.length
     : state?.progress?.total_observations_executed ?? 0;
+  const executedObsCount = Number(state?.progress?.total_observations_executed ?? 0);
+  const executionBudget = state?.session_config?.max_observations ?? maxObs ?? null;
+  const budgetRemaining = state?.progress?.budget_remaining != null
+    ? Number(state.progress.budget_remaining)
+    : executionBudget != null
+      ? Math.max(0, Number(executionBudget) - executedObsCount)
+      : null;
+  const obsLog = Array.isArray(state?.observation_log) ? state.observation_log : [];
+  const totalMeasuredPosReductionKm = obsLog.length
+    ? obsLog.reduce((sum, entry) => {
+      const pre = Number(entry?.pre_pos_rss_std_km);
+      const post = Number(entry?.post_pos_rss_std_km);
+      return Number.isFinite(pre) && Number.isFinite(post) ? sum + (pre - post) : sum;
+    }, 0)
+    : null;
   const totalEigNats = plannerSchedule?.total_expected_eig_nats != null
     ? Number(plannerSchedule.total_expected_eig_nats)
     : state?.next_recommendation?.selected_target &&
@@ -499,7 +514,12 @@ export function buildUnifiedRetaskingModel({
         ? 1
         : 0,
     scheduledObservations: scheduledObsCount,
+    plannedObservations: plannerSchedule ? schedule.length : 0,
+    executedObservations: executedObsCount,
+    executionBudget,
+    budgetRemaining,
     observationBudget: maxObs,
+    totalMeasuredPosReductionKm,
     constraintViolations: violations,
     expectedInfoGainNats: totalEigNats,
   };

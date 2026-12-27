@@ -30,6 +30,7 @@ export function shouldShowLandingIntro({ search = "", storage = null } = {}) {
     const params = new URLSearchParams(search);
     if (params.get("intro") === "1") return true;
     if (params.get("intro") === "0") return false;
+    if (params.get("view")) return false;
   } catch {
     // Ignore malformed query strings
   }
@@ -39,6 +40,36 @@ export function shouldShowLandingIntro({ search = "", storage = null } = {}) {
     // Storage unavailable (private mode / Node)
   }
   return true;
+}
+
+export function buildRetaskingUrlSearch(currentSearch = "", pairContext = null) {
+  const params = new URLSearchParams(currentSearch || "");
+  params.set("view", "retasking");
+  const noradA = Number(pairContext?.object_a?.norad_cat_id ?? pairContext?.noradA);
+  const noradB = Number(pairContext?.object_b?.norad_cat_id ?? pairContext?.noradB);
+  if (Number.isInteger(noradA) && noradA > 0 && Number.isInteger(noradB) && noradB > 0 && noradA !== noradB) {
+    params.set("norad_a", String(noradA));
+    params.set("norad_b", String(noradB));
+  } else {
+    params.delete("norad_a");
+    params.delete("norad_b");
+  }
+  const tca = pairContext?.tca_utc ?? pairContext?.tcaUtc ?? "";
+  if (tca) params.set("tca", String(tca));
+  else params.delete("tca");
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function parseRouteFromSearch(search = "") {
+  const params = new URLSearchParams(search || "");
+  const view = params.get("view") || null;
+  const rawA = Number(params.get("norad_a"));
+  const rawB = Number(params.get("norad_b"));
+  const pair = (Number.isInteger(rawA) && rawA > 0 && Number.isInteger(rawB) && rawB > 0 && rawA !== rawB)
+    ? { noradA: rawA, noradB: rawB, tcaUtc: params.get("tca") || null }
+    : null;
+  return { view, pair };
 }
 
 export function createPeriodicStateSyncHandler({
@@ -282,7 +313,34 @@ async function initialize() {
     },
   });
   const guidedTour = new GuidedTourController(dashboard);
+  let restoringFromHistory = false;
+  const resolveEventForPair = (pair) => {
+    if (!pair) return null;
+    const events = dashboard.eventsData?.events || [];
+    const match = events.find((ev) => {
+      const a = Number(ev?.object_a?.norad_cat_id);
+      const b = Number(ev?.object_b?.norad_cat_id);
+      const sameIds = (a === pair.noradA && b === pair.noradB) || (a === pair.noradB && b === pair.noradA);
+      if (!sameIds) return false;
+      return !pair.tcaUtc || String(ev?.tca_utc || "") === pair.tcaUtc;
+    });
+    return match || pair;
+  };
+
   dashboard.bindEvents();
+  dashboard.onOpenRetasking = (ev) => {
+    if (!ev) return;
+    const ctx = retasking.setSelectedConjunctionContext(ev);
+    if (ctx && typeof window !== "undefined" && window.history?.pushState) {
+      const nextSearch = buildRetaskingUrlSearch(window.location.search, ev);
+      window.history.pushState(
+        { view: "retasking", noradA: ctx.noradA, noradB: ctx.noradB, tcaUtc: ctx.tcaUtc },
+        "",
+        `${window.location.pathname}${nextSearch}${window.location.hash}`,
+      );
+      restoringFromHistory = true;
+    }
+  };
   dashboard.onOpenDecisionLab = (ev) => {
     if (ev) decisionLab.selectEvent(ev);
   };
@@ -290,12 +348,41 @@ async function initialize() {
     decisionLab.setConjunctionEvents(selectableEvents);
   };
   retasking.bindEvents();
+  retasking.onBackToConjunctions = () => {
+    dashboard.setActiveView("conjunctions");
+  };
+  retasking.onClearLinkedPair = () => {
+    if (typeof window !== "undefined" && window.history?.pushState) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("view", "retasking");
+      params.delete("norad_a");
+      params.delete("norad_b");
+      params.delete("tca");
+      const nextSearch = params.toString() ? `?${params.toString()}` : "";
+      window.history.pushState({ view: "retasking" }, "", `${window.location.pathname}${nextSearch}${window.location.hash}`);
+    }
+  };
   decisionLab.bindEvents();
   liveMonitor.bindEvents();
   guidedTour.bindEvents();
   renderLearnView(document.querySelector("#learn-workspace"));
   globe.onSelect = (noradId) => dashboard.selectObject(noradId);
   dashboard.onViewChange = (view) => {
+    if (!restoringFromHistory && typeof window !== "undefined" && window.history?.pushState) {
+      const params = new URLSearchParams(window.location.search);
+      params.set("view", view);
+      if (view !== "retasking") {
+        params.delete("norad_a");
+        params.delete("norad_b");
+        params.delete("tca");
+      }
+      const nextSearch = params.toString() ? `?${params.toString()}` : "";
+      if (nextSearch !== window.location.search) {
+        window.history.pushState({ view }, "", `${window.location.pathname}${nextSearch}${window.location.hash}`);
+      }
+    }
+    restoringFromHistory = false;
+
     globe.setGroundStationVisible?.(view === "retasking");
     if (view !== "retasking") {
       globe.setTrackingOverlay?.(null);
@@ -312,6 +399,18 @@ async function initialize() {
       globe.showTrajectory(dashboard.selectedNorad);
     }
   };
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("popstate", () => {
+      const route = parseRouteFromSearch(window.location.search);
+      const targetView = route.view || "operational";
+      restoringFromHistory = true;
+      if (targetView === "retasking") {
+        retasking.setSelectedConjunctionContext(route.pair ? resolveEventForPair(route.pair) : null);
+      }
+      dashboard.setActiveView(targetView);
+    });
+  }
 
   const loadingTitle = document.querySelector("#globe-loading-title");
   const loadingDetail = document.querySelector("#globe-loading-detail");
@@ -402,6 +501,18 @@ async function initialize() {
 
     if (data.catalogue.length) {
       dashboard.selectObject(data.catalogue[0].NORAD_CAT_ID);
+    }
+
+    // Restore deep-linked view & conjunction pair on browser refresh
+    if (typeof window !== "undefined") {
+      const initialRoute = parseRouteFromSearch(window.location.search);
+      if (initialRoute.view) {
+        restoringFromHistory = true;
+        if (initialRoute.view === "retasking" && initialRoute.pair) {
+          retasking.setSelectedConjunctionContext(resolveEventForPair(initialRoute.pair));
+        }
+        dashboard.setActiveView(initialRoute.view);
+      }
     }
 
     // Continuous SGP4 position propagation every 2 seconds without reloading Earth scene

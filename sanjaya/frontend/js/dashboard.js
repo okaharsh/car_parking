@@ -213,6 +213,7 @@ export class Dashboard {
     this.activeView = "operational";
     this.onManualRefresh = null;
     this.onViewChange = null;
+    this.onOpenRetasking = null;
     this.onOpenDecisionLab = null;
     this.onSelectableEventsChange = null;
     this.selectedEventObj = null;
@@ -324,6 +325,9 @@ export class Dashboard {
       this.setActiveView("retasking");
     });
     document.querySelector("#investigate-in-retasking")?.addEventListener("click", () => {
+      if (typeof this.onOpenRetasking === "function" && this.selectedEventObj) {
+        this.onOpenRetasking(this.selectedEventObj);
+      }
       this.setActiveView("retasking");
     });
     document.querySelector("#investigate-in-decision-lab")?.addEventListener("click", () => {
@@ -1165,10 +1169,13 @@ export class Dashboard {
       }
       contextEl.textContent = `${context.note}${provenanceNote}`;
     }
+    const noradA = Number(event?.object_a?.norad_cat_id);
+    const noradB = Number(event?.object_b?.norad_cat_id);
+    const hasValidPair = Number.isInteger(noradA) && noradA > 0 && Number.isInteger(noradB) && noradB > 0 && noradA !== noradB;
     const investigate = document.querySelector("#investigate-in-retasking");
-    if (investigate) investigate.hidden = !context.retaskingSupported;
+    if (investigate) investigate.hidden = !hasValidPair;
 
-    const ids = [Number(event.object_a.norad_cat_id), Number(event.object_b.norad_cat_id)];
+    const ids = hasValidPair ? [noradA, noradB] : [];
     this.selectedEventIds = ids;
     this.globe.highlightObjects(ids);
   }

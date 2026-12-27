@@ -392,8 +392,7 @@
           <p id="event-alert-why" class="event-why-box"></p>
           <p id="event-context"></p>
           <div class="event-detail-actions">
-            <button id="investigate-in-retasking" class="inline-demo-link" type="button">Investigate in Retasking
-              →</button>
+            <button id="investigate-in-retasking" class="inline-demo-link" type="button">Open in Intelligent Retasking →</button>
               <button id="investigate-in-decision-lab" class="inline-demo-link secondary" type="button">Open in Conjunction Lab →</button>
           </div>
         </aside>
@@ -494,6 +493,7 @@
         <div class="rt-aurora-backdrop" aria-hidden="true"></div>
 
         <header class="rt-mission-header">
+          <div id="rt-linked-pair-banner" class="rt-linked-pair-banner" hidden role="status" aria-live="polite"></div>
           <div class="rt-mission-top">
             <div id="rt-mission-status" class="rt-status-strip">
               <div class="rt-status-primary">
@@ -609,6 +609,7 @@
                     <button id="rt-compare-trial-btn" class="rt-btn secondary" type="button">Compare Policies (1 Trial)</button>
                     <button id="rt-compare-mc-btn" class="rt-btn secondary rt-researcher-only" type="button">Compare 8-Trial MC</button>
                   </div>
+                  <div id="rt-observe-feedback" class="rt-observe-feedback" hidden aria-live="polite"></div>
                   <div id="rt-compare-feedback-row" class="rt-compare-feedback-row" hidden>
                     <span id="rt-compare-feedback" class="rt-compare-feedback" aria-live="polite"></span>
                     <button id="rt-view-compare-btn" class="rt-link-btn" type="button" hidden>View Impact &amp; Analysis →</button>
@@ -618,12 +619,14 @@
             </article>
           </div>
 
+          <section id="rt-ov-last-obs" class="rt-ov-last-obs" hidden aria-label="Latest Observation Result" aria-live="polite"></section>
+
           <div id="rt-overview-kpis" class="rt-kpi-grid"></div>
 
           <div class="rt-overview-charts">
             <article class="rt-module">
               <div class="rt-viz-toolbar">
-                <span class="eyebrow">PRIORITY RANKING</span>
+                <span class="eyebrow">PRIORITY RANKING · <span id="rt-ov-prio-tag">PLANNED</span></span>
                 <div class="rt-mode-switch" role="group" aria-label="Priority view switcher">
                   <button class="rt-mode-btn active" data-rt-viz="overviewPriorities" data-rt-mode="chart" type="button">Chart</button>
                   <button class="rt-mode-btn" data-rt-viz="overviewPriorities" data-rt-mode="table" type="button">Table</button>
@@ -634,7 +637,7 @@
 
             <article class="rt-module">
               <div class="rt-viz-toolbar">
-                <span class="eyebrow">SENSOR ALLOCATION</span>
+                <span class="eyebrow">SENSOR ALLOCATION · <span id="rt-ov-sensor-tag">PLANNED</span></span>
                 <div class="rt-mode-switch" role="group" aria-label="Sensor chart switcher">
                   <button class="rt-mode-btn active" data-rt-viz="overviewSensors" data-rt-mode="chart" type="button">Chart</button>
                   <button class="rt-mode-btn" data-rt-viz="overviewSensors" data-rt-mode="table" type="button">Table</button>
@@ -645,7 +648,7 @@
 
             <article class="rt-module">
               <div class="rt-viz-toolbar">
-                <span class="eyebrow">OBSERVATION BUDGET</span>
+                <span class="eyebrow">OBSERVATION BUDGET · <span id="rt-ov-util-tag">EXECUTED</span></span>
               </div>
               <div id="rt-ov-utilization-viz"></div>
             </article>
