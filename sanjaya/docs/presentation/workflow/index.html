@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VYOMA workflow</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="stage">
+  <div id="view">
+    <canvas id="earth" aria-hidden="true"></canvas>
+    <canvas id="art" role="img" aria-label="Animated technical diagram for the current scene"></canvas>
+    <div id="head"><h1 id="title"></h1><p id="text"></p></div>
+    <p id="caption" aria-live="polite"></p>
+  </div>
+  <ul id="legend" aria-label="Where the information comes from">
+    <li data-kind="public" style="--c:#f3f6f9"><i></i>Public, real</li>
+    <li data-kind="predicted" style="--c:#79cfe8"><i></i>Predicted</li>
+    <li data-kind="simulated" style="--c:#eab85a"><i></i>Simulated</li>
+  </ul>
+  <div id="bar">
+    <svg class="mark" viewBox="0 0 120 22" role="img" aria-label="VYOMA"><path id="mark" fill="none" stroke="currentColor" stroke-width="2.3" stroke-miterlimit="8" d="M1 1l9 18 9-18M26 1l8.5 10.5L43 1M34.5 11.5V21M50 11a9 8.5 0 1 0 18 0a9 8.5 0 1 0-18 0M76 21V3l9 12 9-12v18M101 21l9-18 9 18"/></svg>
+    <div id="ticks"></div>
+    <div id="controls">
+      <button id="prev" title="Left arrow">Back</button>
+      <button id="replay" title="R">Replay</button>
+      <button id="pause" title="Space">Pause</button>
+      <button id="next" title="Right arrow">Next</button>
+      <button id="full" title="F">Full screen</button>
+    </div>
+  </div>
+</div>
+<script src="assets/earth_textures.js"></script>
+<script src="js/data.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/scenes.js"></script>
+<script src="js/player.js"></script>
+</body>
+</html>
