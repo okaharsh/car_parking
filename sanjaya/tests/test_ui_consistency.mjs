@@ -143,6 +143,6 @@ test("the demo card moves left on steps whose content sits on the right", () => 
 
 test("retasking 5-section mission architecture matches Overview -> Targets -> Sensors -> Schedule -> Impact order", () => {
   const sections = [...html.matchAll(/data-rt-panel="([^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(sections, ["overview", "targets", "sensors", "schedule", "impact"]);
+  assert.deepEqual(sections, ["overview", "targets", "sensors", "impact"]);
   assert.doesNotMatch(JSON.stringify(GUIDED_STEPS), /below or in the control bar/);
 });

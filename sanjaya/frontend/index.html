@@ -6,7 +6,7 @@
   <!-- The bare address opens the landing page. Any query (?intro=0, ?view=...) goes straight to the dashboard. -->
   <script>if (!location.search && !location.hash) location.replace("landing.html");</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SANJAYA — Space Domain Awareness</title>
+  <title>VYOMA — Space Domain Awareness</title>
   <meta name="theme-color" content="#000000">
   <link rel="icon" href="data:,">
   <link href="vendor/fonts/fonts.css" rel="stylesheet">
@@ -25,9 +25,9 @@
 <body>
   <div class="app-shell" data-view="operational">
     <header class="topbar">
-      <a class="brand" href="#" aria-label="SANJAYA operations overview">
+      <a class="brand" href="#" aria-label="VYOMA operations overview">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
-        <span><strong>SANJAYA</strong><small>SPACE DOMAIN AWARENESS</small></span>
+        <span><strong>VYOMA</strong><small>SPACE DOMAIN AWARENESS</small></span>
       </a>
       <nav class="topnav" aria-label="Primary">
         <div class="nav-group" role="group" aria-label="Monitor">
@@ -55,7 +55,7 @@
         <span><small>Data status</small><strong id="system-status-text">INITIALIZING</strong></span>
         <span id="demo-mode-badge" class="demo-mode-badge" hidden><b>Demo mode</b><i>Simulated sensors</i></span>
         <button id="guided-demo-toggle" class="demo-tour-btn" type="button"
-          title="Nine-step guided walkthrough of the SANJAYA workflow">Launch Demo</button>
+          title="Nine-step guided walkthrough of the VYOMA workflow">Launch Demo</button>
         <button id="refresh-data" class="refresh-button" type="button"
           title="Refresh orbital elements (respects CelesTrak 2-hour policy)">↻ Refresh</button>
         <span class="utc-clock"><small>UTC</small><strong id="utc-clock">--:--:--</strong></span>
@@ -113,9 +113,9 @@
 
       <section class="globe-region" aria-label="Interactive 3D Earth">
         <div id="globe-container"></div>
-        <div id="landing-overlay" class="landing-overlay" hidden aria-label="Welcome to SANJAYA">
+        <div id="landing-overlay" class="landing-overlay" hidden aria-label="Welcome to VYOMA">
           <div class="landing-content">
-            <h1 class="landing-title">SANJAYA</h1>
+            <h1 class="landing-title">VYOMA</h1>
             <p class="landing-tagline">Space Domain Awareness and orbital conjunction intelligence.</p>
             <div class="landing-actions">
               <button id="enter-mission-control" class="landing-cta" type="button">Enter Mission Control →</button>
@@ -208,16 +208,6 @@
           <span><i class="legend-swatch debris"></i>Debris source</span>
           <span><i class="legend-swatch unknown"></i>Unclassified</span>
           <span><i class="legend-swatch event"></i>Conjunction</span>
-        </div>
-
-        <div class="globe-credits" aria-label="3D Earth model credits">
-          <span>3D Earth:</span>
-          <a href="https://sketchfab.com/3d-models/earth-41fc80d85dfd480281f21b74b2de2faa" target="_blank"
-            rel="noopener noreferrer">Earth</a>
-          <span>by</span>
-          <a href="https://sketchfab.com/shooter24994" target="_blank" rel="noopener noreferrer">Akshat</a>
-          <span>·</span>
-          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
         </div>
       </section>
 
@@ -517,7 +507,6 @@
             <button class="rt-subnav-btn active" role="tab" aria-selected="true" data-rt-section="overview" type="button"><span class="rt-stage-tag">Mission</span> Overview</button>
             <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="targets" type="button"><span class="rt-stage-tag">Mission</span> Targets</button>
             <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="sensors" type="button"><span class="rt-stage-tag">Plan</span> Sensors</button>
-            <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="schedule" type="button"><span class="rt-stage-tag">Plan</span> Schedule</button>
             <button class="rt-subnav-btn" role="tab" aria-selected="false" data-rt-section="impact" type="button"><span class="rt-stage-tag">Analysis</span> Impact &amp; Analysis</button>
           </nav>
 
@@ -582,7 +571,7 @@
               <div class="rt-module-head">
                 <div>
                   <span class="eyebrow">MISSION OVERVIEW</span>
-                  <h2>What is SANJAYA doing and why?</h2>
+                  <h2>What is VYOMA doing and why?</h2>
                 </div>
                 <span class="rt-chip cyan">PUBLIC OMM · PREDICTED ORBITS · SIMULATED SENSORS</span>
               </div>
@@ -844,7 +833,7 @@
                   </div>
                 </div>
               </div>
-              <p class="rt-footnote">An ORBITAL_ANOMALY_CANDIDATE reflects persistent causal residual divergence only — SANJAYA never claims a confirmed satellite maneuver from residuals alone.</p>
+              <p class="rt-footnote">An ORBITAL_ANOMALY_CANDIDATE reflects persistent causal residual divergence only — VYOMA never claims a confirmed satellite maneuver from residuals alone.</p>
             </article>
           </details>
         </section>
@@ -858,9 +847,7 @@
               <p class="rt-muted">Which sensor can observe which target, and when? Consolidated simulated Optical, Radar, and LiDAR availability, geometric windows, and capacity.</p>
             </div>
             <div class="rt-mode-switch" role="group" aria-label="Sensors visualization switcher">
-              <button class="rt-mode-btn active" data-rt-viz="sensorsView" data-rt-mode="matrix" type="button">Target × Sensor Matrix</button>
-              <button class="rt-mode-btn" data-rt-viz="sensorsView" data-rt-mode="timeline" type="button">Availability Timeline</button>
-              <button class="rt-mode-btn" data-rt-viz="sensorsView" data-rt-mode="chart" type="button">Opportunity Charts</button>
+              <button class="rt-mode-btn active" data-rt-viz="sensorsView" data-rt-mode="chart" type="button">Opportunity Charts</button>
             </div>
           </div>
 
@@ -920,192 +907,63 @@
           </details>
         </section>
 
-        <!-- SECTION D: SCHEDULE -->
-        <section id="rt-sec-schedule" class="rt-section" data-rt-panel="schedule" hidden aria-label="Mission Schedule Planner">
-          <article id="rt-planner-panel" class="rt-module rt-module-wide">
-            <div class="rt-module-head">
-              <div>
-                <span class="eyebrow">MISSION TIMELINE PLANNER</span>
-                <h3>What Happens Next?</h3>
-              </div>
-              <div class="rt-plan-head-right">
-                <span id="rt-plan-badge" class="rt-chip">PREDICTED / SIMULATED</span>
-                <div class="rt-mode-switch" role="group" aria-label="Schedule view mode">
-                  <button class="rt-mode-btn active" data-rt-viz="scheduleView" data-rt-mode="timeline" type="button">Timeline</button>
-                  <button class="rt-mode-btn" data-rt-viz="scheduleView" data-rt-mode="table" type="button">Sensor Table</button>
-                </div>
-              </div>
-            </div>
-
-            <div class="rt-ms-controls">
-              <label class="rt-ms-field">Scheduler Mode
-                <select id="rt-plan-mode">
-                  <option value="CONJUNCTION_AWARE_EIG" selected>Conjunction-Aware EIG</option>
-                  <option value="INFORMATION_GAIN">Information Gain (Log-Det)</option>
-                  <option value="PRIORITY_ONLY">Priority Only (Greedy Baseline)</option>
-                  <option value="UNCERTAINTY_ONLY">Uncertainty Only (Greedy)</option>
-                  <option value="NO_RETASKING">No Retasking (Static Fixed)</option>
-                </select>
-              </label>
-              <label class="rt-ms-field">Estimator
-                <select id="rt-plan-estimator"><option value="ekf" selected>EKF (Joseph)</option><option value="ukf">UKF (Sigma-Point)</option></select>
-              </label>
-              <label class="rt-ms-field">Budget
-                <select id="rt-plan-budget"><option value="4">4 Obs</option><option value="6" selected>6 Obs</option><option value="8">8 Obs</option></select>
-              </label>
-              <button id="rt-plan-run-btn" class="rt-btn primary sm" type="button">Generate Optimal Schedule</button>
-              <button id="rt-plan-replan-btn" class="rt-btn secondary sm" type="button">Simulate New Obs + Anomaly Replan</button>
-            </div>
-            <p id="rt-plan-error" class="rt-error-banner" hidden></p>
-
-            <div id="rt-schedule-summary-strip" class="rt-schedule-summary-strip"></div>
-            <div id="rt-plan-sensors-strip" class="rt-ms-avail-strip"></div>
-
-            <div id="rt-schedule-constraints-guide" class="rt-constraints-guide" data-rt-group-box="constraintsGuide">
-              <strong>Active Scheduling Constraints:</strong>
-              <span>Horizon visibility mask (per sensor) ·</span>
-              <span>Single-target per sensor per slot ·</span>
-              <span>Minimum slew turnaround between targets ·</span>
-              <span>Per-sensor &amp; global observation caps ·</span>
-              <span>Minimum Expected Information Gain gate</span>
-            </div>
-
-            <div id="rt-schedule-timeline-wrap"></div>
-            <div id="rt-schedule-decision-inspector" class="rt-module-sub"></div>
-
-            <div id="rt-schedule-table-wrap" class="rt-log-wrap" hidden>
-              <table class="rt-table">
-                <thead><tr><th>Status</th><th>Target</th><th>Sensor (Cost)</th><th>Time Window</th><th>EIG / Slew</th></tr></thead>
-                <tbody id="rt-plan-sched-body"><tr><td colspan="5" class="rt-empty-cell">No scheduled observations yet.</td></tr></tbody>
-              </table>
-            </div>
-
-            <details class="rt-research-drawer rt-researcher-only">
-              <summary>Researcher Details: Candidate Boards &amp; Simulated LiDAR EKF Innovation Log</summary>
-              <div class="rt-two-col rt-trk-split">
-                <div>
-                  <h4 class="rt-subhead">Scheduler Target Priority Scores (PREDICTED)</h4>
-                  <div class="rt-log-wrap">
-                    <table class="rt-table">
-                      <thead><tr><th>Track / NORAD</th><th>Pos σ / Growth</th><th>Conj Relevance</th><th>Anomaly</th><th>Priority / Exp</th></tr></thead>
-                      <tbody id="rt-plan-prio-body"><tr><td colspan="5" class="rt-empty-cell">Click <b>Generate Optimal Schedule</b>.</td></tr></tbody>
-                    </table>
-                  </div>
-                </div>
-                <div>
-                  <h4 class="rt-subhead">Evaluated Observation Opportunities</h4>
-                  <div class="rt-log-wrap">
-                    <table class="rt-table">
-                      <thead><tr><th>Target · Sensor</th><th>Window</th><th>LogDet EIG</th><th>Conj Var Red</th><th>Feasible / Reason</th></tr></thead>
-                      <tbody id="rt-plan-opp-body"><tr><td colspan="5" class="rt-empty-cell">No opportunities evaluated yet.</td></tr></tbody>
-                    </table>
-                  </div>
-                </div>
-              </div>
-
-              <article id="rt-lidar-panel" class="rt-module">
-                <div class="rt-module-head">
-                  <div><span class="eyebrow">SIMULATED LIDAR · JOSEPH EKF</span><h4>Sequential Pass Observations &amp; Innovation Log</h4></div>
-                  <span class="sim-pill">SIMULATED · 10 m σ</span>
-                </div>
-                <div id="rt-last-obs-summary" class="rt-kv-grid"><div class="rt-empty-msg">Click <b>Execute Next Observation</b> on Overview to record a simulated LiDAR range fix.</div></div>
-                <div class="rt-log-toolbar">
-                  <span class="rt-log-toolbar-note">Read-only audit export (SIMULATED log + PUBLIC/PREDICTED provenance)</span>
-                  <div class="rt-log-export-actions">
-                    <button id="rt-export-json-btn" class="rt-btn secondary sm" type="button">Export Log (JSON)</button>
-                    <button id="rt-export-csv-btn" class="rt-btn secondary sm" type="button">Export Log (CSV)</button>
-                  </div>
-                </div>
-                <p id="rt-export-status" class="rt-export-status" hidden></p>
-                <div class="rt-log-wrap">
-                  <table class="rt-table">
-                    <thead><tr><th>Slot</th><th>Offset</th><th>Target</th><th>Sim Range (km)</th><th>Innov (km)</th><th>NIS</th><th>Pos RSS (Pre → Post)</th></tr></thead>
-                    <tbody id="rt-obs-log-body"></tbody>
-                  </table>
-                </div>
-              </article>
-            </details>
-            <p class="rt-footnote">All sensor networks, visibility intervals, and closed-loop benchmark truth states are SIMULATED. Expected Information Gain quantifies predicted uncertainty reduction — high covariance or high EIG does NOT imply confirmed collision probability reduction or maneuver confirmation.</p>
-          </article>
-        </section>
-
         <!-- SECTION E: IMPACT & ANALYSIS -->
         <section id="rt-sec-impact" class="rt-section" data-rt-panel="impact" hidden aria-label="Scientific Impact and Analysis">
           <div class="rt-section-intro">
             <div>
               <span class="eyebrow">SCIENTIFIC REASONING &amp; EVALUATION</span>
               <h3>Why Did the System Choose This?</h3>
-              <p class="rt-muted">Predicted information gain (EIG), conjunction uncertainty reduction, estimation accuracy, optimization trade-offs, and replanning deltas.</p>
-            </div>
-            <div class="rt-mode-switch" role="group" aria-label="Analysis display mode">
-              <button class="rt-mode-btn active" data-rt-viz="eigView" data-rt-mode="chart" type="button">Charts</button>
-              <button class="rt-mode-btn" data-rt-viz="eigView" data-rt-mode="table" type="button">Numerical Table</button>
-              <button class="rt-mode-btn" data-rt-viz="eigView" data-rt-mode="calculation" type="button">Detailed Calculation</button>
+              <p class="rt-muted">3D screening classification, prior vs posterior uncertainty evolution, sensor contribution &amp; EIG vs cost trade-offs, and the 8-trial policy benchmark.</p>
             </div>
           </div>
 
           <div class="rt-impact-grid">
-            <!-- 1. Information Gain -->
-            <article id="rt-retasking-panel" class="rt-module">
-              <div class="rt-module-head">
-                <div><span class="eyebrow">1 · INFORMATION GAIN</span><h4>Expected <abbr class="term-tip" title="Expected entropy reduction, in nats, of the separation band scored at the fixed catalogue TCA, not at closest approach.">Information Gain (EIG</abbr> in nats)</h4></div>
-                <span id="rt-rec-target-badge" class="rt-chip cyan">—</span>
-              </div>
-              <p id="rt-rec-reason" class="rt-reason-box">Loading policy recommendation…</p>
-              <div id="rt-candidate-bars" class="rt-bars-container"></div>
-              <div id="rt-impact-eig-extra"></div>
-            </article>
-
-            <!-- 2. Conjunction Relevance -->
+            <!-- 1. Before vs After 3D Classification -->
             <article id="rt-decision-panel" class="rt-module">
               <div class="rt-module-head">
-                <div><span class="eyebrow">2 · CONJUNCTION RELEVANCE</span><h4>Before vs After 3D Classification</h4></div>
+                <div><span class="eyebrow">1 · CONJUNCTION RELEVANCE</span><h4>Before vs After 3D Classification</h4></div>
                 <span id="rt-band-shift-badge" class="rt-chip">—</span>
               </div>
               <div id="rt-decision-comparison" class="rt-decision-box"></div>
               <p class="rt-footnote">Prototype 3D Rao-Blackwellized Sobol risk-band distribution (&lt;1 / 1–5 / 5–25 / &gt;25 km). Not valid collision probability (Pc); no autonomous collision avoidance.</p>
             </article>
 
-            <!-- 3. Estimation -->
+            <!-- 2. Prior vs Posterior Uncertainty & Evolution -->
             <article id="rt-uncertainty-panel" class="rt-module">
               <div class="rt-module-head">
-                <div><span class="eyebrow">3 · COVARIANCE &amp; ESTIMATION</span><h4>Prior vs Posterior Uncertainty &amp; Evolution</h4></div>
+                <div><span class="eyebrow">2 · COVARIANCE &amp; ESTIMATION</span><h4>Prior vs Posterior Uncertainty &amp; Evolution</h4></div>
                 <span id="rt-psd-badge" class="rt-chip">PSD —</span>
               </div>
               <div id="rt-uncertainty-bars" class="rt-bars-container"></div>
               <div id="rt-impact-est-charts" class="rt-two-col"></div>
             </article>
 
-            <!-- 4. Optimization & Sensor Contribution -->
-            <article class="rt-module">
+            <!-- 3. Sensor Contribution & EIG vs Cost Trade-Offs -->
+            <article id="rt-sensor-eig-panel" class="rt-module">
               <div class="rt-module-head">
-                <div><span class="eyebrow">4 · OPTIMIZATION &amp; SENSOR EIG</span><h4>Sensor Contribution &amp; EIG vs Cost Trade-Offs</h4></div>
-                <span class="rt-chip">PREDICTED</span>
+                <div><span class="eyebrow">3 · OPTIMIZATION &amp; SENSOR EIG</span><h4>Sensor Contribution &amp; EIG vs Cost Trade-Offs</h4></div>
+                <div class="rt-impact-actions">
+                  <span id="rt-impact-plan-policy-chip" class="rt-chip">PREDICTED</span>
+                  <button id="rt-impact-plan-btn" class="rt-btn secondary sm" type="button">Generate Schedule</button>
+                </div>
               </div>
+              <p id="rt-impact-plan-status" class="rt-error-banner" hidden></p>
               <div id="rt-impact-sensor-eig-viz"></div>
               <div id="rt-impact-opt-viz"></div>
             </article>
-          </div>
 
-          <!-- 5. Replanning & Policy Benchmarks -->
-          <div class="rt-two-col">
-            <article class="rt-module">
-              <div class="rt-module-head">
-                <div><span class="eyebrow">5A · STABILITY &amp; REPLANNING</span><h4>Before vs After Schedule Comparison</h4></div>
-              </div>
-              <div id="rt-plan-replan-box" class="rt-trk-detail-box">
-                <div class="rt-empty-msg">Click <b>Simulate New Obs + Anomaly Replan</b> in Schedule to inspect stability ratio and changed slots.</div>
-              </div>
-            </article>
-
+            <!-- 4. 8-Trial Policy Comparison -->
             <article id="rt-comparison-panel" class="rt-module">
               <div class="rt-module-head">
-                <div><span class="eyebrow">5B · EIG &amp; POLICY BENCHMARK</span><h4>Compare Observation Policies</h4></div>
-                <span id="rt-compare-mode-badge" class="rt-chip">—</span>
+                <div><span class="eyebrow">4 · POLICY BENCHMARK</span><h4>8-Trial Policy Comparison</h4></div>
+                <div class="rt-impact-actions">
+                  <span id="rt-compare-mode-badge" class="rt-chip">—</span>
+                  <button id="rt-impact-run-8trial-btn" class="rt-btn primary sm" type="button">Run 8-Trial Benchmark</button>
+                </div>
               </div>
               <p id="rt-compare-error" class="rt-error-banner" hidden></p>
               <div id="rt-impact-policy-chart"></div>
-              <div class="rt-log-wrap rt-researcher-only">
+              <div class="rt-log-wrap">
                 <table class="rt-table rt-compare-table">
                   <thead><tr><th>Policy</th><th>Accuracy</th><th>Miss Err (km)</th><th>TCA σ_miss</th><th>Entropy (nats)</th><th>Obs Allocation</th></tr></thead>
                   <tbody id="rt-compare-body"></tbody>
@@ -1343,7 +1201,7 @@
         </div>
       </section>
 
-      <section id="learn-workspace" class="learn-workspace panel" hidden aria-label="Learn SANJAYA Educational Mode">
+      <section id="learn-workspace" class="learn-workspace panel" hidden aria-label="Learn VYOMA Educational Mode">
       </section>
     </main>
 

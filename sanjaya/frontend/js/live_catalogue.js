@@ -65,7 +65,7 @@ export function computeStaleAlertState(statusPayload) {
       visible: true,
       severity: "stale",
       title: `RECENTLY FETCHED ELEMENTS HAVE STALE EPOCHS (${staleCount} stale >=48h, ${staleNewlyFetched} recently fetched aging/stale)`,
-      detail: "SANJAYA downloaded catalogue data recently, but the underlying published orbital element epochs are older. Download time does not make orbital physics fresh.",
+      detail: "VYOMA downloaded catalogue data recently, but the underlying published orbital element epochs are older. Download time does not make orbital physics fresh.",
     };
   }
   if (staleCount > 0 || agingCount > 0) {
@@ -164,7 +164,7 @@ export function renderSchedulerMonitorHtml(statusPayload) {
   const plainExplain = !isOn
     ? "Automatic background checking is currently OFF. Cached catalogue data remains usable for SGP4 predictions until manual or scheduled refresh runs."
     : fetchNewerThanUpdate && staleCount > 0
-      ? "The scheduler checked upstream providers recently, but upstream orbital epochs stayed the same or remain 24h old or more. SANJAYA keeps download time separate from orbital element age."
+      ? "The scheduler checked upstream providers recently, but upstream orbital epochs stayed the same or remain 24h old or more. VYOMA keeps download time separate from orbital element age."
       : "The scheduler automatically polls CelesTrak at most once every 2 hours (7200s policy) and commits new orbital versions to SQLite whenever upstream epochs actually change.";
 
   const lease = sched.leader_lease || {};

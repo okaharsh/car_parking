@@ -270,6 +270,8 @@ export class RetaskingController {
     document.querySelector("#rt-ml-pred-btn")?.addEventListener("click", () => this.runMlPrediction());
     document.querySelector("#rt-ml-eval-btn")?.addEventListener("click", () => this.runMlEvaluation());
     document.querySelector("#rt-plan-run-btn")?.addEventListener("click", () => this.runPhase5Plan());
+    document.querySelector("#rt-impact-plan-btn")?.addEventListener("click", () => this.runPhase5Plan());
+    document.querySelector("#rt-impact-run-8trial-btn")?.addEventListener("click", () => this.loadComparison(8));
     document.querySelector("#rt-plan-replan-btn")?.addEventListener("click", () => this.runPhase5Replan());
     document.querySelector("#rt-plan-eval-btn")?.addEventListener("click", () => this.runPhase5Evaluate());
 
@@ -701,6 +703,9 @@ export class RetaskingController {
       });
       this.state = state;
       this.comparison = comparison;
+      this.plannerSchedule = null;
+      this.plannerError = null;
+      this.selectedOpportunityId = null;
       this.lastObservationResult = null;
       this.observationFeedback = null;
       this.initialized = true;
@@ -798,6 +803,7 @@ export class RetaskingController {
       this._renderControlsAvailability();
       this._renderComparisonPanel();
       if (!this.compareError && this.comparison) {
+        this._renderRedesignedSections();
         this._scrollToComparisonPanel(true);
       }
     }
@@ -945,6 +951,16 @@ export class RetaskingController {
     if (plRunBtn) {
       plRunBtn.disabled = this.plannerInFlight || !this.backendAvailable;
       plRunBtn.textContent = this.plannerInFlight ? "Planning…" : "Generate Optimal Schedule";
+    }
+    const impactPlanBtn = document.querySelector("#rt-impact-plan-btn");
+    if (impactPlanBtn) {
+      impactPlanBtn.disabled = this.plannerInFlight || !this.backendAvailable;
+      impactPlanBtn.textContent = this.plannerInFlight ? "Generating…" : "Generate Schedule";
+    }
+    const impact8Btn = document.querySelector("#rt-impact-run-8trial-btn");
+    if (impact8Btn) {
+      impact8Btn.disabled = bench.disabled;
+      impact8Btn.textContent = this.compareLoadingTrials === 8 ? "Running 8 Trials…" : "Run 8-Trial Benchmark";
     }
     const plRepBtn = document.querySelector("#rt-plan-replan-btn");
     if (plRepBtn) {
@@ -2391,7 +2407,7 @@ export class RetaskingController {
     if (!this.backendAvailable || this.plannerInFlight) return null;
     const mode = document.querySelector("#rt-plan-mode")?.value || "CONJUNCTION_AWARE_EIG";
     const estimatorMode = document.querySelector("#rt-plan-estimator")?.value || "ekf";
-    const budget = Number(document.querySelector("#rt-plan-budget")?.value || 6);
+    const budget = Number(document.querySelector("#rt-plan-budget")?.value || this.state?.session_config?.max_observations || 6);
 
     this.plannerInFlight = true;
     this.plannerError = null;
@@ -2410,11 +2426,13 @@ export class RetaskingController {
       });
       this.plannerSchedule = plan;
       this._renderPhase5PlannerPanel();
+      this._renderRedesignedSections();
       return plan;
     } catch (err) {
       if (!silent) {
         this.plannerError = err?.message || "Phase 5 schedule optimization failed.";
         this._renderPhase5PlannerPanel();
+        this._renderRedesignedSections();
       }
       return null;
     } finally {
@@ -2947,45 +2965,28 @@ export class RetaskingController {
     }
     const sensorsVizEl = document.querySelector("#rt-sensors-viz-container");
     if (sensorsVizEl) {
-      const sMode = vm.sensorsView || "matrix";
-      if (sMode === "chart") {
-        const oppSlices = model.sensors.map((s) => ({
-          label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
-          value: s.feasibleCount,
-          color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
-        }));
-        const capBars = model.sensors.map((s) => ({
-          label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
-          value: s.feasibleCount,
-          color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
-          digits: 0,
-        }));
-        sensorsVizEl.innerHTML = `<div class="rt-two-col"><div>${wrapChartContainer({
-          title: "Opportunity Distribution by Sensor",
-          subtitle: "Feasible geometric windows across simulated sensor modalities",
-          units: "windows",
-          bodyHtml: renderDonutChartSvg(oppSlices, { centerLabel: "Feasible", unit: "win" }),
-        })}</div><div>${wrapChartContainer({
-          title: "Sensor-Wise Feasible Window Count",
-          subtitle: "Comparison of feasible target opportunities per sensor",
-          units: "opportunities",
-          bodyHtml: renderHorizontalBarChartSvg(capBars, { unit: "opps" }),
-        })}</div></div>`;
-      } else if (sMode === "timeline") {
-        sensorsVizEl.innerHTML = wrapChartContainer({
-          title: "Sensor Availability & Window Timeline",
-          subtitle: "Simulated visibility slots per sensor asset across the planning horizon",
-          units: "seconds from start",
-          bodyHtml: renderScheduleTimelineHtml(model.filteredOpportunities, model.sensors, this.selectedOpportunityId),
-        });
-      } else {
-        sensorsVizEl.innerHTML = wrapChartContainer({
-          title: "Target × Sensor Opportunity Matrix",
-          subtitle: "Which sensor can observe each target, peak expected EIG, or block reason",
-          units: "nats",
-          bodyHtml: renderTargetSensorMatrixHtml(model.filteredTargets, model.sensors, model.unifiedOpportunities),
-        });
-      }
+      const oppSlices = model.sensors.map((s) => ({
+        label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
+        value: s.feasibleCount,
+        color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
+      }));
+      const capBars = model.sensors.map((s) => ({
+        label: String(s.label || s.sensorType || "Sensor").split(" ")[0],
+        value: s.feasibleCount,
+        color: SENSOR_COLORS[s.sensorType] || SENSOR_COLORS.other,
+        digits: 0,
+      }));
+      sensorsVizEl.innerHTML = `<div class="rt-two-col"><div>${wrapChartContainer({
+        title: "Opportunity Distribution by Sensor",
+        subtitle: "Feasible geometric windows across simulated sensor modalities",
+        units: "windows",
+        bodyHtml: renderDonutChartSvg(oppSlices, { centerLabel: "Feasible", unit: "win" }),
+      })}</div><div>${wrapChartContainer({
+        title: "Sensor-Wise Feasible Window Count",
+        subtitle: "Comparison of feasible target opportunities per sensor",
+        units: "opportunities",
+        bodyHtml: renderHorizontalBarChartSvg(capBars, { unit: "opps" }),
+      })}</div></div>`;
     }
 
     // --- SECTION D: SCHEDULE ---
@@ -3022,22 +3023,21 @@ export class RetaskingController {
       inspEl.innerHTML = renderScheduleDecisionInspectorHtml(pickedOpp);
     }
 
-    // --- SECTION E: IMPACT & ANALYSIS ---
-    const eigExtra = document.querySelector("#rt-impact-eig-extra");
-    if (eigExtra) {
-      const eigMode = vm.eigView || "chart";
-      if (eigMode === "table") {
-        const scores = this.state?.next_recommendation?.candidate_scores || {};
-        const rows = Object.entries(scores);
-        eigExtra.innerHTML = rows.length
-          ? `<table class="rt-table"><thead><tr><th>Candidate</th><th>EIG (nats)</th><th>Δσ²_miss (km²)</th><th>Tr(P) (km²)</th></tr></thead><tbody>${rows.map(([k, v]) => `<tr><td><b>${escapeHtml(k)}</b></td><td>${fmt(v.mi_score_nats, 5)}</td><td>${fmt(v.delta_var_miss_km2, 4)}</td><td>${fmt(v.local_pos_trace_km2, 3)}</td></tr>`).join("")}</tbody></table>`
-          : `<p class="rt-muted">No candidate EIG scores computed for current slot.</p>`;
-      } else if (eigMode === "calculation") {
-        const rec = this.state?.next_recommendation || {};
-        eigExtra.innerHTML = `<div class="rt-calc-box"><b>Calculation Model:</b> 3D Rao-Blackwellized Sobol Gauss-Hermite Expected Information Gain H(pre) − E[H(post | z)] over screening bands [&lt;1, 1–5, 5–25, &gt;25] km.<br><small>Active Policy: ${escapeHtml(rec.policy || "—")} · Causal Anomaly Inflation: ${escapeHtml(String(this.state?.conjunction?.after_observations?.anomaly_cov_applied?.object_b ?? false))}</small></div>`;
+    // --- SECTION E: IMPACT & ANALYSIS (4 focused sections in 2x2 grid) ---
+    const impactPlanStatus = document.querySelector("#rt-impact-plan-status");
+    if (impactPlanStatus) {
+      if (this.plannerError) {
+        impactPlanStatus.hidden = false;
+        impactPlanStatus.textContent = this.plannerError;
       } else {
-        eigExtra.innerHTML = "";
+        impactPlanStatus.hidden = true;
+        impactPlanStatus.textContent = "";
       }
+    }
+    const impactPolicyChip = document.querySelector("#rt-impact-plan-policy-chip");
+    if (impactPolicyChip) {
+      const activePlanMode = this.plannerSchedule?.mode || this.state?.active_policy || "PREDICTED";
+      impactPolicyChip.textContent = `${activePlanMode} · PREDICTED`;
     }
 
     const estCharts = document.querySelector("#rt-impact-est-charts");
@@ -3054,7 +3054,11 @@ export class RetaskingController {
         label: `Slot #${o.slot} (+${o.offset_seconds}s)`,
         y: o.post_pos_rss_std_km,
       }));
-      estCharts.innerHTML = `
+      const noObsNote = obsLog.length === 0
+        ? `<p class="rt-impact-note">No simulated observation has been applied yet, so before and after estimates remain unchanged. Click <b>Execute Next Observation</b> on Overview to apply a simulated LiDAR update.</p>`
+        : "";
+      estCharts.innerHTML = `${noObsNote}
+        <div class="rt-two-col">
         <div>${wrapChartContainer({
           title: "Before vs After Observation Uncertainty",
           subtitle: "Predicted 1-sigma spread before and after simulated LiDAR updates",
@@ -3067,7 +3071,7 @@ export class RetaskingController {
           subtitle: "Sequential EKF post-update RSS std across simulated observations",
           units: "km",
           bodyHtml: renderLineChartSvg(lineSeries, { xLabel: "Simulated Observation Step", yLabel: "km" }),
-        })}</div>`;
+        })}</div></div>`;
     }
 
     const optVizEl = document.querySelector("#rt-impact-opt-viz");
@@ -3114,7 +3118,7 @@ export class RetaskingController {
         units: "nats",
         bodyHtml: renderHorizontalBarChartSvg(contribBars.some((b) => b.value > 0) ? contribBars : [], {
           unit: "nats",
-          emptyText: "Generate a schedule to inspect EIG contribution per sensor.",
+          emptyText: "Click Generate Schedule above to inspect EIG contribution per sensor.",
         }),
       });
     }
@@ -3127,11 +3131,20 @@ export class RetaskingController {
         value: r.sigmaMissKm,
         color: r.policy === this.state?.active_policy ? "#2dd4bf" : "#38bdf8",
       }));
+      const nT = Number(
+        this.comparison?.n_trials ||
+        this.comparison?.scenario_config?.n_trials ||
+        Object.values(this.comparison?.policies || {})[0]?.n_trials ||
+        0
+      );
+      const cmpSubtitle = nT > 1
+        ? `Mean across ${nT} paired Monte Carlo trials — lower TCA miss-axis spread indicates tighter screening knowledge`
+        : "Lower predicted TCA miss-axis spread indicates tighter orbital screening knowledge (click Run 8-Trial Benchmark for 8 paired trials)";
       polChartEl.innerHTML = wrapChartContainer({
         title: "EIG & Policy Uncertainty Comparison (TCA σ_miss)",
-        subtitle: "Lower predicted TCA miss-axis spread indicates tighter orbital screening knowledge",
+        subtitle: cmpSubtitle,
         units: "km",
-        bodyHtml: renderHorizontalBarChartSvg(cmpBars, { unit: "km", emptyText: "Run policy comparison to contrast 4 scheduling rules." }),
+        bodyHtml: renderHorizontalBarChartSvg(cmpBars, { unit: "km", emptyText: "Click Run 8-Trial Benchmark above to compare all 4 scheduling rules." }),
       });
     }
   }

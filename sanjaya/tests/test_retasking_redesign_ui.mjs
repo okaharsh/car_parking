@@ -40,13 +40,12 @@ test("index.html contains all 5 Intelligent Retasking sections without duplicate
   }
   const anomPanelMatches = html.match(/id="rt-anomaly-panel"/g) || [];
   assert.equal(anomPanelMatches.length, 1, "id='rt-anomaly-panel' must appear exactly once");
-  assert.match(html, /What is SANJAYA doing and why\?/);
+  assert.match(html, /What is VYOMA doing and why\?/);
   assert.match(html, /id="rt-audience-toggle"/);
   assert.match(html, /data-rt-audience-btn="beginner"/);
   assert.match(html, /data-rt-audience-btn="researcher"/);
   assert.match(html, /Who Needs Attention\?/);
   assert.match(html, /What Can Observe Them\?/);
-  assert.match(html, /What Happens Next\?/);
   assert.match(html, /Why Did the System Choose This\?/);
 });
 
@@ -199,9 +198,9 @@ test("UI preferences roundtrip cleanly via localStorage stub", () => {
     getItem: (k) => (mem.has(k) ? mem.get(k) : null),
     setItem: (k, v) => mem.set(k, String(v)),
   };
-  const custom = { ...DEFAULT_UI_PREFS, activeSection: "schedule", selectedTargetId: "TRK-33741" };
+  const custom = { ...DEFAULT_UI_PREFS, activeSection: "impact", selectedTargetId: "TRK-33741" };
   assert.equal(saveUiPrefs(custom, stubStorage), true);
   const loaded = loadUiPrefs(stubStorage);
-  assert.equal(loaded.activeSection, "schedule");
+  assert.equal(loaded.activeSection, "impact");
   assert.equal(loaded.selectedTargetId, "TRK-33741");
 });

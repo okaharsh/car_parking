@@ -4,7 +4,7 @@
  * from a single canonical backend snapshot — zero duplicated state, zero fabricated values.
  */
 
-export const RT_SECTIONS = ["overview", "targets", "sensors", "schedule", "impact"];
+export const RT_SECTIONS = ["overview", "targets", "sensors", "impact"];
 export const RT_AUDIENCE_MODES = ["beginner", "researcher"];
 export const RT_PREFS_STORAGE_KEY = "sanjaya.retasking.uiPrefs.v2";
 
@@ -23,7 +23,7 @@ export const DEFAULT_UI_PREFS = Object.freeze({
     overviewSensors: "chart",
     overviewPriorities: "chart",
     targetsView: "table",
-    sensorsView: "timeline",
+    sensorsView: "chart",
     scheduleView: "timeline",
     eigView: "chart",
   },
@@ -375,7 +375,7 @@ export function filterOpportunities(opportunities = [], filters = {}) {
 export function buildMissionNarrative({ state = null, plannerSchedule = null, targets = [], sensors = [] }) {
   if (!state && !plannerSchedule) {
     return {
-      headline: "Waiting for mission telemetry from SANJAYA backend.",
+      headline: "Waiting for mission telemetry from VYOMA backend.",
       bullets: ["Load or refresh the Retasking session to inspect targets, sensors, and recommendations."],
     };
   }

@@ -1,4 +1,4 @@
-// Educational "Learn SANJAYA" content module.
+// Educational "Learn VYOMA" content module.
 // Strictly documents actual implemented modules, inputs, outputs, and scientific boundaries.
 
 export const LEARN_MODULES = [
@@ -7,9 +7,9 @@ export const LEARN_MODULES = [
     badge: "01 · PROBLEM",
     title: "Project Overview & Problem Statement",
     simple:
-      "Spacecraft face crowded orbits, while ground sensors can only track a fraction of objects at once. Public orbital catalogues carry no uncertainty estimates and cannot immediately reflect an unexpected orbit change. SANJAYA explores how to spend limited sensor time on observations that help decide how close a predicted approach really is.",
+      "Spacecraft face crowded orbits, while ground sensors can only track a fraction of objects at once. Public orbital catalogues carry no uncertainty estimates and cannot immediately reflect an unexpected orbit change. VYOMA explores how to spend limited sensor time on observations that help decide how close a predicted approach really is.",
     technical:
-      "SANJAYA pairs catalogue SGP4 screening with causal residual anomaly monitoring and 3D information-theoretic observation scheduling: H_3D(C_pre) - E_z[H_3D(C_post | z)]. Rather than spending limited pass slots minimizing isotropic trace everywhere, sensor retasking targets observations that reduce conjunction classification ambiguity.",
+      "VYOMA pairs catalogue SGP4 screening with causal residual anomaly monitoring and 3D information-theoretic observation scheduling: H_3D(C_pre) - E_z[H_3D(C_post | z)]. Rather than spending limited pass slots minimizing isotropic trace everywhere, sensor retasking targets observations that reduce conjunction classification ambiguity.",
     does: "Unifies 3D SGP4 visualization, close-approach screening, simulated detection of unexplained velocity changes, simulated LiDAR EKF updates, and observation scheduling.",
     why: "Ground tracking time and visibility windows over stations like Almaty are tightly constrained, so the choice of which object to observe can matter, especially when very few observations are available.",
     how: "Propagates public OMM data for global situational awareness, then runs a causal simulation pipeline (Stage 2A -> 2B -> 2C) on a representative crossing pair (NORAD 30802 / 33741).",
@@ -22,7 +22,7 @@ export const LEARN_MODULES = [
     badge: "02 · END-TO-END FLOW",
     title: "End-to-End Workflow & Reference Frames",
     simple:
-      "SANJAYA connects orbital propagation, close-approach alerts, anomaly monitoring, ground-station visibility, sensor selection, Kalman filtering, and 3D reassessment into one continuous loop — translating between sky coordinates (TEME) and Earth coordinates (ECEF/SEZ).",
+      "VYOMA connects orbital propagation, close-approach alerts, anomaly monitoring, ground-station visibility, sensor selection, Kalman filtering, and 3D reassessment into one continuous loop — translating between sky coordinates (TEME) and Earth coordinates (ECEF/SEZ).",
     technical:
       "Public OMM elements propagate in the True Equator Mean Equinox (TEME) frame, transform via Greenwich Mean Sidereal Time (GMST) into WGS-84 ECEF and topocentric South-East-Zenith (SEZ) frames at Almaty (`backend/retasking/frames.py`), and return 6D state/covariance updates in TEME (`backend/retasking/service.py`).",
     does: "Links every computational module in strict causal sequence from cached OMM ingestion to post-observation 3D screening.",
@@ -37,7 +37,7 @@ export const LEARN_MODULES = [
     badge: "03 · INGESTION",
     title: "Data Ingestion & Orbital Propagation",
     simple:
-      "SANJAYA reads cached satellite orbital element files (OMMs), respects CelesTrak's 2-hour refresh policy so it never hammers public servers, and calculates where every object is right now in 3D Earth space.",
+      "VYOMA reads cached satellite orbital element files (OMMs), respects CelesTrak's 2-hour refresh policy so it never hammers public servers, and calculates where every object is right now in 3D Earth space.",
     technical:
       "backend/ingestion/fetch_omm.py validates and deduplicates OMM JSON records, enforcing a 7,200 s minimum refresh interval. backend/orbital/propagator.py and frontend/js/orbit_math.js initialize sgp4 Satrec objects to evaluate TEME Cartesian position (km) and velocity (km/s) at current UTC. The retasking simulation separately uses a Cowell two-body + J2 integrator (SciPy DOP853) in backend/retasking/scenario.py.",
     does: "Loads the cached catalogue (2,120 objects in the bundled snapshot), classifies OMM epoch freshness (FRESH / AGING / STALE / CAT), and propagates TEME states.",
@@ -82,9 +82,9 @@ export const LEARN_MODULES = [
     badge: "06 · ANOMALY (SIMULATED)",
     title: "Stage 2A Causal Anomaly Detection",
     simple:
-      "Before close approach, if an object's velocity changes unexpectedly, new position fixes stop matching its predicted orbit. SANJAYA watches the normalized residuals (NIS) and flags an unexplained velocity change only after 3 elevated readings in a row. In the demo both objects are debris, so the change is a test stimulus, not something the debris did.",
+      "Before close approach, if an object's velocity changes unexpectedly, new position fixes stop matching its predicted orbit. VYOMA watches the normalized residuals (NIS) and flags an unexplained velocity change only after 3 elevated readings in a row. In the demo both objects are debris, so the change is a test stimulus, not something the debris did.",
     technical:
-      "backend/retasking/anomaly.py evaluates 3-DOF Normalized Innovation Squared (NIS = nu^T S^-1 nu) across the 0-1500 s pre-retask arc at 60 s cadence. Because sequential residuals exhibit ~0.57-0.62 lag-1 autocorrelation, single-epoch chi-square thresholds inflate false alarms; SANJAYA uses Monte Carlo window-calibrated thresholds (12.144 for the 25-min pre-pass arc).",
+      "backend/retasking/anomaly.py evaluates 3-DOF Normalized Innovation Squared (NIS = nu^T S^-1 nu) across the 0-1500 s pre-retask arc at 60 s cadence. Because sequential residuals exhibit ~0.57-0.62 lag-1 autocorrelation, single-epoch chi-square thresholds inflate false alarms; VYOMA uses Monte Carlo window-calibrated thresholds (12.144 for the 25-min pre-pass arc).",
     does: "Detects persistent departures from the predicted orbit without access to the hidden simulation delta-V.",
     why: "A naive single-epoch detector reacts to isolated sensor outliers or underestimates correlated false-alarm rates over a multi-step window.",
     how: "Requires 3 consecutive NIS exceedances above 12.144; when triggered, exposes only (anomaly_flagged, trigger_offset_seconds, max_persistent_nis_pre) and inflates the flagged object's covariance once.",
@@ -97,7 +97,7 @@ export const LEARN_MODULES = [
     badge: "07 · LIDAR (SIMULATED)",
     title: "Stage 2B Simulated Almaty LiDAR Observation",
     simple:
-      "A ground laser-ranging station in Almaty cannot look through Earth and respects a 15-degree horizon mask. When an object rises into view, SANJAYA simulates a range measurement accounting for the finite speed of light while Earth rotates.",
+      "A ground laser-ranging station in Almaty cannot look through Earth and respects a 15-degree horizon mask. When an object rises into view, VYOMA simulates a range measurement accounting for the finite speed of light while Earth rotates.",
     technical:
       "backend/retasking/frames.py handles WGS-84 geodetic coordinates and GMST TEME<->ECEF<->SEZ topocentric transformations for Almaty (43.222 deg N, 76.851 deg E, 1.30 km). backend/retasking/lidar.py solves two-way uplink/downlink light-time geometry iteratively (~40.5 m max tx-referenced difference over instantaneous range) with configurable 10 m 1-sigma simulated noise.",
     does: "Determines real-time line-of-sight eligibility and generates noisy simulated two-way range measurements with analytical 6D TEME Jacobians.",
@@ -142,7 +142,7 @@ export const LEARN_MODULES = [
     badge: "10 · REASSESSMENT",
     title: "Final Conjunction Reassessment & Decision Shift",
     simple:
-      "After each observation, SANJAYA re-evaluates the predicted separation at TCA alongside the probability spread across the four risk bands, showing directly whether new tracking changed the alert level.",
+      "After each observation, VYOMA re-evaluates the predicted separation at TCA alongside the probability spread across the four risk bands, showing directly whether new tracking changed the alert level.",
     technical:
       "backend/retasking/service.py and backend/retasking/policy.py compute Rao-Blackwellized 2^10-point deterministic midpoint-shifted Sobol 3D Gaussian integrals over boundaries (<1 km, 1-5 km, 5-25 km, >25 km), avoiding up to 0.386 boundary probability error observed in legacy 1D folded-normal approximations.",
     does: "Compares Before vs After miss distance estimate, TCA miss-axis sigma, category probabilities, Shannon entropy, and risk band.",
@@ -157,7 +157,7 @@ export const LEARN_MODULES = [
     badge: "11 · BOUNDARIES",
     title: "Scientific Assumptions & Explicit Limitations",
     simple:
-      "SANJAYA is an educational and research decision-support prototype. Its orbital visuals predict from public catalogue elements, while anomaly detection and laser ranging use controlled simulated data — never claiming live sensor tracking or collision probability.",
+      "VYOMA is an educational and research decision-support prototype. Its orbital visuals predict from public catalogue elements, while anomaly detection and laser ranging use controlled simulated data — never claiming live sensor tracking or collision probability.",
     technical:
       "Key modeling boundaries: (1) Prior covariances, the Stage 2A position fixes (150 m, not station observations), the injected velocity changes, and the Stage 2B Almaty range observations (10 m configurable sigma) are SIMULATED; (2) TEME->PEF rotates by UTC-evaluated GMST omitting IERS UT1-UTC (~418 m equatorial offset vs ITRF), polar motion, and tropospheric delay; (3) Cowell+J2 omits atmospheric drag and third-body gravity over short arcs; (4) Risk bands are screening distance intervals, NOT valid collision probability (Pc), and no autonomous avoidance burns are generated.",
     does: "Documents exact model assumptions so decision-makers understand provenance and research scope.",
@@ -199,9 +199,9 @@ export function renderLearnView(container) {
       <header class="learn-hero">
         <div>
           <span class="eyebrow">BEGINNER-FRIENDLY EDUCATIONAL GUIDE</span>
-          <h1>Learn SANJAYA</h1>
+          <h1>Learn VYOMA</h1>
           <p class="learn-lead">
-            Understand how SANJAYA connects real OMM satellite catalogues, close-approach screening, and simulated sensor retasking — starting with plain English, with full technical contracts expandable below each module.
+            Understand how VYOMA connects real OMM satellite catalogues, close-approach screening, and simulated sensor retasking — starting with plain English, with full technical contracts expandable below each module.
           </p>
         </div>
         <div class="learn-usp-callout">
@@ -219,7 +219,7 @@ export function renderLearnView(container) {
           </div>
           <span class="sim-pill">STAGE 2A/2B/2C DATA IS SIMULATED</span>
         </div>
-        <div class="learn-svg-wrap" aria-label="SANJAYA Architecture Diagram">
+        <div class="learn-svg-wrap" aria-label="VYOMA Architecture Diagram">
           <svg viewBox="0 0 980 250" class="learn-arch-svg" role="img">
             <defs>
               <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">

@@ -5,7 +5,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SANJAYA · Space Domain Awareness</title>
+<title>VYOMA · Space Domain Awareness</title>
 <meta name="description" content="Intelligent orbital screening, uncertainty estimation and sensor retasking for informed space-domain decisions.">
 <meta name="theme-color" content="#020408">
 <link rel="stylesheet" href="./vendor/fonts/fonts.css">
@@ -14,16 +14,59 @@
 </head>
 <body>
 <canvas id="space" aria-hidden="true"></canvas>
+<canvas id="comets" aria-hidden="true"></canvas>
 <div class="veil" aria-hidden="true"></div>
 
-<!-- The SANJAYA wordmark is drawn here, so it needs no extra font file. -->
-<header><svg class="wordmark" viewBox="0 0 158 22" role="img" aria-label="SANJAYA"><path fill="none" stroke="currentColor" stroke-width="2.3" stroke-miterlimit="8" d="M17 2.5H6.2a4.25 4.25 0 0 0 0 8.5h6.6a4.25 4.25 0 0 1 0 8.5H1M24 21l9-18 9 18M51 21V3.5L66 18.5V1M86 1v12.5a6 6 0 0 1-6 6h-5M92 21l9-18 9 18M113 1l8.5 10.5L130 1M121.5 11.5V21M133 21l9-18 9 18"/></svg></header>
+<!-- Animated VYOMA wordmark (cropped tight + loops continuously, respects reduced motion). -->
+<header><svg class="wordmark" xmlns="http://www.w3.org/2000/svg" viewBox="295 205 1575 315" role="img" aria-label="VYOMA animated logo">
+<defs>
+  <g id="vyoma-wordmark"><g fill="white" transform="translate(-10 2)">
+    <path d="M349 252H377L476 422L575 252H603L476 468Z M676 252H707L799 345L891 252H922L810 366V468H788V366Z M1314 468V250L1429 367L1544 250V468H1522V304L1429 400L1336 304V468Z M1599 468L1720 250L1841 468H1814L1720 298L1626 468Z"/>
+    <g transform="translate(1095 360) rotate(-22)" fill="none" stroke="white">
+      <ellipse rx="174" ry="32" stroke="#87CEEB" stroke-width="9"/>
+      <circle r="101" fill="black" stroke="black" stroke-width="30"/>
+      <circle r="101" stroke-width="21"/>
+      <path d="M-141 18.751 A174 32 0 0 0 141 18.751" stroke="black" stroke-width="16"/>
+      <path d="M-174 0 A174 32 0 0 0 174 0" stroke="#87CEEB" stroke-width="9"/>
+    </g>
+  </g></g>
+  <linearGradient id="vyoma-shine" gradientUnits="userSpaceOnUse" x1="-108" y1="310" x2="108" y2="410" spreadMethod="pad" gradientTransform="translate(100 0)">
+    <stop offset="0" stop-color="white" stop-opacity="0"/>
+    <stop offset=".20" stop-color="white" stop-opacity=".06"/>
+    <stop offset=".36" stop-color="white" stop-opacity=".45"/>
+    <stop offset=".50" stop-color="white" stop-opacity="1"/>
+    <stop offset=".64" stop-color="white" stop-opacity=".45"/>
+    <stop offset=".80" stop-color="white" stop-opacity=".06"/>
+    <stop offset="1" stop-color="white" stop-opacity="0"/>
+    <animateTransform attributeName="gradientTransform" type="translate" values="100 0;2070 0;2070 0" keyTimes="0;0.428571428571;1" dur="7s" repeatCount="indefinite"/>
+  </linearGradient>
+  <mask id="vyoma-beam-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="2170" height="724" style="mask-type:alpha">
+    <rect width="2170" height="724" fill="url(#vyoma-shine)"/>
+  </mask>
+  <filter id="vyoma-soft-glow" x="-10%" y="-30%" width="120%" height="160%" color-interpolation-filters="sRGB">
+    <feGaussianBlur stdDeviation="9"/>
+  </filter>
+  <filter id="vyoma-edge-glow" x="-10%" y="-30%" width="120%" height="160%" color-interpolation-filters="sRGB">
+    <feGaussianBlur stdDeviation="2.8"/>
+  </filter>
+</defs>
+<use href="#vyoma-wordmark"/>
+<g style="mix-blend-mode:screen" opacity=".64" filter="url(#vyoma-soft-glow)">
+  <use href="#vyoma-wordmark" mask="url(#vyoma-beam-mask)"/>
+</g>
+<g style="mix-blend-mode:screen" opacity=".33" filter="url(#vyoma-edge-glow)">
+  <use href="#vyoma-wordmark" mask="url(#vyoma-beam-mask)"/>
+</g>
+<g style="mix-blend-mode:screen" opacity=".22">
+  <use href="#vyoma-wordmark" mask="url(#vyoma-beam-mask)"/>
+</g>
+</svg></header>
 
 <main>
   <p class="eyebrow">Space Domain Awareness</p>
   <h1>Understanding the uncertainty behind every orbital conjunction.</h1>
   <p class="lede">Intelligent orbital screening, uncertainty estimation and sensor retasking for informed <span class="keep">space-domain</span> decisions.</p>
-  <a class="cta" href="./?intro=0">Explore SANJAYA <span aria-hidden="true">→</span></a>
+  <a class="cta" href="./?intro=0">Explore VYOMA <span aria-hidden="true">→</span></a>
 </main>
 
 <script type="module" src="./js/landing_scene.js"></script>
