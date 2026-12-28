@@ -112,17 +112,22 @@ test("index.html exposes Live Data view navigation and Live Catalogue Monitor co
   for (const needle of [
     'data-view="live-data"',
     'id="live-data-workspace"',
-    'id="live-scheduler-monitor"',
-    'id="live-scheduler-body"',
     'id="live-stale-banner"',
     'id="live-overview-cards"',
-    'id="live-provider-cards"',
     'id="live-sat-body"',
     'id="live-history-drawer"',
-    'id="live-jobs-body"',
-    'id="live-benchmark-box"',
   ]) {
     assert.ok(html.includes(needle), `Missing ${needle} in frontend/index.html`);
+  }
+  for (const removed of [
+    'id="live-provider-cards"',
+    'id="live-scheduler-monitor"',
+    'id="live-scheduler-body"',
+    'id="live-jobs-body"',
+    'id="live-run-benchmark-btn"',
+    'id="live-benchmark-box"',
+  ]) {
+    assert.ok(!html.includes(removed), `Removed section ${removed} should not be in frontend/index.html`);
   }
 });
 

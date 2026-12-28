@@ -349,20 +349,52 @@ export class RetaskingController {
       }
     });
 
-    // Interactive SVG hover tooltips across all mission visualizations
+    // Interactive overlay hover tooltips across all mission visualizations (zero layout shift)
     const workspace = document.querySelector("#retasking-workspace");
     if (workspace) {
       const tipEl = document.querySelector("#rt-svg-tooltip");
+      let activeTipTarget = null;
+      const hideTip = () => {
+        activeTipTarget = null;
+        if (tipEl) tipEl.hidden = true;
+      };
+      const positionTip = (evt) => {
+        if (!tipEl || tipEl.hidden) return;
+        const offset = 14;
+        const pad = 12;
+        const vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280;
+        const vh = typeof window !== "undefined" ? window.innerHeight || 720 : 720;
+        const rect = tipEl.getBoundingClientRect?.();
+        const tw = rect?.width || 240;
+        const th = rect?.height || 28;
+        let x = Number(evt.clientX || 0) + offset;
+        let y = Number(evt.clientY || 0) + offset;
+        if (x + tw + pad > vw) x = Math.max(pad, Number(evt.clientX || 0) - tw - offset);
+        if (y + th + pad > vh) y = Math.max(pad, Number(evt.clientY || 0) - th - offset);
+        tipEl.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(y)}px, 0)`;
+      };
       workspace.addEventListener("mouseover", (evt) => {
         const hit = evt.target?.closest?.("[data-tip]");
         if (!hit || !tipEl) return;
-        tipEl.hidden = false;
-        tipEl.textContent = hit.dataset.tip;
+        if (hit !== activeTipTarget) {
+          activeTipTarget = hit;
+          tipEl.textContent = hit.dataset.tip;
+          tipEl.hidden = false;
+        }
+        positionTip(evt);
+      });
+      workspace.addEventListener("mousemove", (evt) => {
+        if (!activeTipTarget || !tipEl || tipEl.hidden) return;
+        positionTip(evt);
       });
       workspace.addEventListener("mouseout", (evt) => {
-        const hit = evt.target?.closest?.("[data-tip]");
-        if (hit && tipEl) tipEl.hidden = true;
+        if (!activeTipTarget) return;
+        const nextHit = evt.relatedTarget?.closest?.("[data-tip]");
+        if (nextHit === activeTipTarget) return;
+        hideTip();
       });
+      workspace.addEventListener("mouseleave", hideTip);
+      workspace.addEventListener("scroll", hideTip, { passive: true });
     }
 
     this._applyHiddenGroupPrefs();

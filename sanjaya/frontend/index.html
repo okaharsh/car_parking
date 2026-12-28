@@ -1293,48 +1293,6 @@
           </section>
 
           <section id="live-history-drawer" class="live-history-drawer" hidden aria-label="Satellite Element Version History"></section>
-
-          <section aria-label="Provider Health Status">
-            <h3 class="rt-subhead">Orbital data provider health</h3>
-            <div id="live-provider-cards" class="live-provider-cards"></div>
-          </section>
-
-          <details class="context-guide live-disclosure">
-            <summary>Scheduler telemetry &amp; refresh leases</summary>
-            <section id="live-scheduler-monitor" class="live-scheduler-monitor" aria-label="Automated Scheduler Monitor">
-              <div id="live-scheduler-body" class="live-scheduler-body">
-                <div class="rt-empty-msg">Loading scheduler telemetry…</div>
-              </div>
-            </section>
-          </details>
-
-          <details class="context-guide live-disclosure">
-            <summary>Ingestion jobs, validation history &amp; diagnostic self-test</summary>
-            <section aria-label="Ingestion Jobs and Benchmark" class="live-jobs-section">
-              <div class="rt-log-wrap">
-                <table class="rt-table">
-                  <thead>
-                    <tr>
-                      <th>Job ID</th>
-                      <th>Trigger · Target</th>
-                      <th>Status</th>
-                      <th>Valid / Received</th>
-                      <th>Updated / LKG</th>
-                      <th>Started (UTC)</th>
-                    </tr>
-                  </thead>
-                  <tbody id="live-jobs-body">
-                    <tr><td colspan="6" class="rt-empty-cell">No ingestion jobs recorded yet.</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <div class="live-selftest-row">
-                <span class="muted">Offline diagnostic self-test (uses mock data — does not refresh live elements):</span>
-                <button id="live-run-benchmark-btn" class="rt-btn secondary" type="button">Run 15-Scenario Mock Benchmark</button>
-              </div>
-              <div id="live-benchmark-box" class="live-benchmark-box" hidden></div>
-            </section>
-          </details>
         </div>
       </section>
 
