@@ -169,13 +169,29 @@ export function createManualRefreshHandler({
         dashboard.setFreshness(refreshRes.freshness);
       }
 
+      const isPolicySkipped = String(refreshRes.status || "").toUpperCase() === "SKIPPED_POLICY";
+      const nextEligibleUtc = refreshRes.next_eligible_refresh_utc || null;
+      const nextEligibleShort = nextEligibleUtc
+        ? `${String(nextEligibleUtc).slice(11, 16)} UTC`
+        : null;
+      const remainingSec = Number.isFinite(Number(refreshRes.remaining_policy_seconds))
+        ? Math.max(0, Math.round(Number(refreshRes.remaining_policy_seconds)))
+        : null;
       const reason = refreshRes.reason || (elementsUpdated ? "Orbital elements updated" : "No canonical records updated (LKG preserved)");
       const detailSummary = refreshRes.job_id
         ? `${reason} (rec ${refreshRes.received_count ?? 0}, valid ${refreshRes.valid_count ?? 0}, upd ${refreshRes.updated_count ?? 0}, LKG ${refreshRes.preserved_count ?? 0})`
         : reason;
+      const policyTitle = isPolicySkipped
+        ? `${detailSummary}${nextEligibleUtc ? ` · Next eligible: ${String(nextEligibleUtc).slice(0, 19).replace("T", " ")} UTC` : ""}${remainingSec != null ? ` (${Math.ceil(remainingSec / 60)}m left)` : ""}${screeningUpdated ? " · Local conjunction screening updated from LKG." : ""}`
+        : detailSummary;
 
-      if (btn) btn.title = detailSummary;
-      if (httpOk && !elementsUpdated) {
+      if (btn) btn.title = policyTitle;
+      if (isPolicySkipped) {
+        const label = nextEligibleShort
+          ? `RATE-LIMITED (NEXT ${nextEligibleShort})`
+          : "RATE-LIMITED (POLICY)";
+        setSystemStatusFeedback(label, { tone: "warn", title: policyTitle });
+      } else if (httpOk && !elementsUpdated) {
         setSystemStatusFeedback("NO NEW ELEMENTS (LKG)", { tone: "warn", title: detailSummary });
       } else if (!httpOk && !elementsUpdated) {
         setSystemStatusFeedback(refreshRes.freshness?.freshness_state || "LKG PRESERVED", { tone: "warn", title: detailSummary });
@@ -183,7 +199,14 @@ export function createManualRefreshHandler({
         const statusText = document.querySelector("#system-status-text");
         if (statusText && detailSummary) statusText.title = detailSummary;
       }
-      return { ok: true, refreshed: elementsUpdated, reason: detailSummary };
+      return {
+        ok: true,
+        refreshed: elementsUpdated,
+        screeningUpdated,
+        policySkipped: isPolicySkipped,
+        nextEligibleRefreshUtc: nextEligibleUtc,
+        reason: policyTitle,
+      };
     } catch (err) {
       const reason = err?.message || "Manual refresh failed";
       if (btn) btn.title = reason;

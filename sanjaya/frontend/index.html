@@ -3,9 +3,11 @@
 
 <head>
   <meta charset="utf-8">
+  <!-- The bare address opens the landing page. Any query (?intro=0, ?view=...) goes straight to the dashboard. -->
+  <script>if (!location.search && !location.hash) location.replace("landing.html");</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>SANJAYA — Space Domain Awareness</title>
-  <meta name="theme-color" content="#060a10">
+  <meta name="theme-color" content="#000000">
   <link rel="icon" href="data:,">
   <link href="vendor/fonts/fonts.css" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">

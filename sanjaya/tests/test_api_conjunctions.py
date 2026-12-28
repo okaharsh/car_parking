@@ -257,6 +257,77 @@ def test_object_lookup_endpoint(tmp_path: Path):
         server.server_close()
 
 
+def test_skipped_policy_exposes_next_eligible_and_runs_local_rescreening(tmp_path: Path):
+    from datetime import datetime, timezone
+    from unittest.mock import patch
+
+    stale_events = {
+        "metadata": {
+            "generation_timestamp": "2026-12-27T08:13:12Z",
+            "window_start_utc": "2026-12-27T08:11:52Z",
+            "window_end_utc": "2026-12-27T12:11:52Z",
+            "event_count": 0,
+        },
+        "events": [],
+    }
+    svc, server, _ = _start_test_server(tmp_path, events_payload=stale_events)
+    try:
+        now = datetime(2026, 12, 27, 18, 0, 0, tzinfo=timezone.utc)
+        screening_calls: list[datetime | None] = []
+
+        def fake_screen(*, now_utc=None, expected_generation=None):
+            screening_calls.append(now_utc)
+            return {
+                "executed": True,
+                "updated": True,
+                "status": "CURRENT",
+                "window_start_utc": "2026-12-27T18:00:00Z",
+                "window_end_utc": "2026-12-27T22:00:00Z",
+            }
+
+        with (
+            patch.object(
+                svc.live_ingestion,
+                "refresh_catalogue",
+                return_value={
+                    "job_id": "job-policy-test",
+                    "status": "SKIPPED_POLICY",
+                    "fetched_count": 0,
+                    "valid_count": 0,
+                    "invalid_count": 0,
+                    "updated_count": 0,
+                    "preserved_count": len(svc.catalogue),
+                    "providers": {"celestrak": {"groups": []}},
+                },
+            ),
+            patch.object(
+                svc.live_ingestion,
+                "get_scheduler_status",
+                return_value={
+                    "scheduler_running": True,
+                    "scheduler_enabled": True,
+                    "last_successful_fetch": "2026-12-27T17:58:31Z",
+                    "next_scheduled_check": "2026-12-27T19:58:31Z",
+                },
+            ),
+            patch.object(svc, "run_conjunction_screening", side_effect=fake_screen),
+        ):
+            res = svc.refresh_catalogue(now_utc=now, run_screening=True)
+
+        assert res["status"] == "SKIPPED_POLICY"
+        assert res["elements_updated"] is False
+        assert res["http_fetch_succeeded"] is False
+        assert res["next_eligible_refresh_utc"] == "2026-12-27T19:58:31Z"
+        assert res["remaining_policy_seconds"] == 7111
+        assert "2026-12-27T19:58:31Z" in res["reason"]
+        assert res["screening_executed"] is True
+        assert len(screening_calls) == 1
+        assert screening_calls[0] == now
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def test_conjunctions_query_and_filtering(tmp_path: Path):
     _, server, base_url = _start_test_server(tmp_path)
     try:

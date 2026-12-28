@@ -1234,6 +1234,24 @@ class SanjayaService:
         positions = self.propagate_current_positions(now)
         freshness = self.compute_freshness(now)
 
+        next_eligible_utc: str | None = None
+        remaining_policy_s: int | None = None
+        if live_res.get("status") == "SKIPPED_POLICY":
+            try:
+                sched_meta = self.live_ingestion.get_scheduler_status(now=now) or {}
+                raw_next = sched_meta.get("next_scheduled_check") or sched_meta.get("next_eligible_refresh_utc")
+                next_dt = _parse_iso_utc(raw_next)
+                if next_dt is None:
+                    last_fetch_dt = _parse_iso_utc(sched_meta.get("last_successful_fetch"))
+                    if last_fetch_dt is not None:
+                        next_dt = last_fetch_dt + timedelta(seconds=float(self.min_refresh_seconds))
+                if next_dt is not None:
+                    next_eligible_utc = _utc_iso(next_dt)
+                    remaining_policy_s = max(0, int((next_dt - now).total_seconds()))
+            except Exception:
+                next_eligible_utc = None
+                remaining_policy_s = None
+
         prov_notes = live_res.get("providers") or {}
         ct_groups = (prov_notes.get("celestrak") or {}).get("groups") or []
         skipped_reasons = [
@@ -1241,19 +1259,27 @@ class SanjayaService:
             for g in ct_groups
             if g.get("status") == "SKIPPED" and g.get("reason")
         ]
-        reason = live_res.get("reason") or (
-            "Updated orbital elements from live provider"
-            if elements_updated
-            else (
-                "; ".join(skipped_reasons)
-                if skipped_reasons
+        if live_res.get("status") == "SKIPPED_POLICY":
+            if next_eligible_utc:
+                reason = f"Upstream refresh rate-limited by 2-hour CelesTrak policy (next eligible {next_eligible_utc})"
+            elif skipped_reasons:
+                reason = "; ".join(skipped_reasons)
+            else:
+                reason = "Upstream refresh rate-limited by 2-hour CelesTrak policy (LKG preserved)"
+        else:
+            reason = live_res.get("reason") or (
+                "Updated orbital elements from live provider"
+                if elements_updated
                 else (
-                    "HTTP fetch succeeded but no orbital elements changed (LKG preserved)"
-                    if http_succeeded
-                    else "Provider refresh failed (preserved last-known-good records)"
+                    "; ".join(skipped_reasons)
+                    if skipped_reasons
+                    else (
+                        "HTTP fetch succeeded but no orbital elements changed (LKG preserved)"
+                        if http_succeeded
+                        else "Provider refresh failed (preserved last-known-good records)"
+                    )
                 )
             )
-        )
         return {
             "refreshed": refreshed,
             "elements_updated": elements_updated,
@@ -1262,6 +1288,8 @@ class SanjayaService:
             "conjunction_screening": screening_out or freshness.get("conjunction_screening"),
             "job_id": live_res.get("job_id"),
             "status": live_res.get("status"),
+            "next_eligible_refresh_utc": next_eligible_utc,
+            "remaining_policy_seconds": remaining_policy_s,
             "received_count": live_res.get("fetched_count", 0),
             "fetched_count": live_res.get("fetched_count", 0),
             "valid_count": live_res.get("valid_count", 0),

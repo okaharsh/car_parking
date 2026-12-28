@@ -266,7 +266,7 @@ SANJAYA's Python server hosts **both** the REST backend (`/api/*`) and the stati
 - **Frontend Static Preview Only *(limited to catalogue & offline globe)*:**
   If you serve `sanjaya/` with a static server (`python -m http.server 8080`) without running `python -m backend.main`, you must first run `python -m backend.orbital.propagator` to create `data/orbital_positions.json`; **Intelligent Retasking** endpoints (`/api/retasking/*`) will remain unavailable in static mode.
 
-Open the dashboard at: **`http://127.0.0.1:8765/frontend/`**
+Open SANJAYA at: **`http://127.0.0.1:8765/frontend/`** (landing page). The dashboard itself is at `http://127.0.0.1:8765/frontend/?intro=0`.
 
 ### 4. Accessing & Running the 9-Step Guided Demo Mode
 

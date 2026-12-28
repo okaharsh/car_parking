@@ -147,9 +147,9 @@ export function renderEncounterGeometrySvg(encounter = null, { showTruth = false
   return `
     <div class="cdl-encounter-viz">
       <svg viewBox="0 0 ${W} ${H}" class="cdl-encounter-svg" role="img" aria-label="Relative orbital encounter plane visualization in kilometres">
-        <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#060c14" stroke="rgba(148, 163, 184, 0.2)" />
-        <line x1="20" y1="${cy}" x2="${W - 20}" y2="${cy}" stroke="rgba(148, 163, 184, 0.22)" stroke-dasharray="3 3" />
-        <line x1="${cx}" y1="22" x2="${cx}" y2="${H - 26}" stroke="rgba(148, 163, 184, 0.22)" stroke-dasharray="3 3" />
+        <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#080b0e" stroke="#29343d" />
+        <line x1="20" y1="${cy}" x2="${W - 20}" y2="${cy}" stroke="rgba(166, 177, 187, 0.16)" stroke-dasharray="3 3" />
+        <line x1="${cx}" y1="22" x2="${cx}" y2="${H - 26}" stroke="rgba(166, 177, 187, 0.16)" stroke-dasharray="3 3" />
         <text x="${W - 16}" y="${H - 28}" text-anchor="end" class="cdl-svg-meta">Radial miss offset (+km)</text>
         <text x="${cx + 8}" y="28" class="cdl-svg-meta">Cross-axis (km, schematic)</text>
 

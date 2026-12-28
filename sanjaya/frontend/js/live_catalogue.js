@@ -337,11 +337,16 @@ export function renderJobsTableRowsHtml(jobs = []) {
         : j.status === "RUNNING"
           ? "normal"
           : "danger";
+    const statusLabel = j.status === "SKIPPED_POLICY"
+      ? "POLICY PAUSED"
+      : j.status === "SKIPPED_LOCKED"
+        ? "LOCKED (BUSY)"
+        : j.status;
     return `
       <tr>
         <td><code>${escapeHtml(j.job_id)}</code></td>
         <td>${escapeHtml(j.trigger_source)} · ${escapeHtml(j.target)}</td>
-        <td><span class="live-pill ${escapeHtml(tone)}">${escapeHtml(j.status)}</span></td>
+        <td><span class="live-pill ${escapeHtml(tone)}" title="${escapeHtml(j.status)}">${escapeHtml(statusLabel)}</span></td>
         <td>${j.valid_count}/${j.fetched_count} (inv ${j.invalid_count})</td>
         <td>+${j.updated_count} / LKG ${j.preserved_count}</td>
         <td>${j.started_at ? escapeHtml(String(j.started_at).slice(0, 19).replace("T", " ")) : "—"}</td>
@@ -380,11 +385,22 @@ export function summarizeRefreshOutcome(refreshRes = {}, statusPayload = null) {
       message: `Job ${refreshRes?.job_id || ""} ${status}: ${refreshRes?.reason || refreshRes?.error || "provider failed"} (${countsStr}) · LKG retained.`,
     };
   }
-  if (status === "SKIPPED_LOCKED" || status === "SKIPPED_POLICY") {
+  if (status === "SKIPPED_POLICY") {
+    const nextUtc = refreshRes?.next_eligible_refresh_utc || null;
+    const nextStr = nextUtc
+      ? ` · next eligible ${String(nextUtc).slice(0, 19).replace("T", " ")} UTC`
+      : "";
     return {
       tone: "aging",
       updatedElements: false,
-      message: `Job ${refreshRes?.job_id || ""} ${status}: ${refreshRes?.reason || "rate-limit / interval policy active"} · ${timeStr}${distStr}`,
+      message: `Job ${refreshRes?.job_id || ""} SKIPPED_POLICY: upstream refresh rate-limited${nextStr} · ${refreshRes?.reason || "2-hour CelesTrak interval active"} · ${timeStr}${distStr}`,
+    };
+  }
+  if (status === "SKIPPED_LOCKED") {
+    return {
+      tone: "aging",
+      updatedElements: false,
+      message: `Job ${refreshRes?.job_id || ""} SKIPPED_LOCKED: another ingestion job is already running or holding the lease · ${timeStr}${distStr}`,
     };
   }
   if (updated <= 0) {

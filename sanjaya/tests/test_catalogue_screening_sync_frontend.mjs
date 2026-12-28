@@ -4,7 +4,11 @@ import path from "node:path";
 import test from "node:test";
 
 import { describeScreeningScope } from "../frontend/js/dashboard.js";
-import { LiveCatalogueMonitor } from "../frontend/js/live_catalogue.js";
+import {
+  LiveCatalogueMonitor,
+  renderJobsTableRowsHtml,
+  summarizeRefreshOutcome,
+} from "../frontend/js/live_catalogue.js";
 
 async function loadAppSyncHelpers() {
   const appSrc = fs.readFileSync(path.resolve("frontend/js/app.js"), "utf8");
@@ -167,4 +171,89 @@ test("describeScreeningScope warns clearly when screening snapshot does not matc
     catalogue_matches_screening: false,
   });
   assert.match(failed, /screening failed/i);
+});
+
+test("createManualRefreshHandler surfaces SKIPPED_POLICY rate-limit with next eligible UTC and still reloads state when screening ran", async () => {
+  const statusText = { textContent: "", title: "", className: "" };
+  const statusDot = { className: "" };
+  const refreshBtn = { disabled: false, textContent: "↻ Refresh", title: "" };
+  const prevDoc = globalThis.document;
+  globalThis.document = {
+    querySelector: (s) => {
+      if (s === "#system-status-text") return statusText;
+      if (s === "#system-status-dot") return statusDot;
+      if (s === "#refresh-data") return refreshBtn;
+      return null;
+    },
+  };
+  try {
+    const { createManualRefreshHandler } = await loadAppSyncHelpers();
+    let setDataCalls = 0;
+    const handler = createManualRefreshHandler({
+      readJson: async (url) => {
+        if (url === "/api/refresh") {
+          return {
+            refreshed: false,
+            elements_updated: false,
+            http_fetch_succeeded: false,
+            status: "SKIPPED_POLICY",
+            job_id: "job-policy-1",
+            next_eligible_refresh_utc: "2026-12-27T19:58:31Z",
+            remaining_policy_seconds: 3600,
+            screening_executed: true,
+            conjunction_screening: { updated: true, status: "CURRENT" },
+            reason: "Upstream refresh rate-limited by 2-hour CelesTrak policy",
+          };
+        }
+        return {
+          catalogue: [{ NORAD_CAT_ID: 25544 }],
+          positions: { results: [] },
+          events: { metadata: { generation_timestamp: "2026-12-27T18:58:31Z" }, events: [] },
+          freshness: { freshness_state: "LIVE PROPAGATION" },
+        };
+      },
+      dashboard: {
+        setData() { setDataCalls += 1; },
+        setFreshness() {},
+      },
+      globe: {},
+      isBackendAvailable: () => true,
+    });
+
+    const out = await handler();
+    assert.equal(out.policySkipped, true);
+    assert.equal(out.screeningUpdated, true);
+    assert.equal(setDataCalls, 1);
+    assert.equal(statusText.textContent, "RATE-LIMITED (NEXT 19:58 UTC)");
+    assert.match(statusText.title, /2026-12-27 19:58:31 UTC/);
+    assert.match(statusText.title, /Local conjunction screening updated from LKG/);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test("Live Catalogue distinguishes SKIPPED_POLICY from SKIPPED_LOCKED", () => {
+  const policySummary = summarizeRefreshOutcome({
+    status: "SKIPPED_POLICY",
+    job_id: "job-p",
+    next_eligible_refresh_utc: "2026-12-27T19:58:31Z",
+    reason: "2-hour CelesTrak interval active",
+  });
+  assert.match(policySummary.message, /SKIPPED_POLICY/);
+  assert.match(policySummary.message, /rate-limited/i);
+  assert.match(policySummary.message, /2026-12-27 19:58:31 UTC/);
+
+  const lockedSummary = summarizeRefreshOutcome({
+    status: "SKIPPED_LOCKED",
+    job_id: "job-l",
+  });
+  assert.match(lockedSummary.message, /SKIPPED_LOCKED/);
+  assert.match(lockedSummary.message, /already running/i);
+
+  const rowsHtml = renderJobsTableRowsHtml([
+    { job_id: "job-p", trigger_source: "manual", target: "all", status: "SKIPPED_POLICY", valid_count: 0, fetched_count: 0, invalid_count: 0, updated_count: 0, preserved_count: 3158, started_at: "2026-12-27T17:59:54Z" },
+    { job_id: "job-l", trigger_source: "manual", target: "all", status: "SKIPPED_LOCKED", valid_count: 0, fetched_count: 0, invalid_count: 0, updated_count: 0, preserved_count: 3158, started_at: "2026-12-27T17:59:55Z" },
+  ]);
+  assert.match(rowsHtml, />POLICY PAUSED</);
+  assert.match(rowsHtml, />LOCKED \(BUSY\)</);
 });
