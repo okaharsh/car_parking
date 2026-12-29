@@ -263,7 +263,7 @@ export class Dashboard {
 
   setActiveView(view = "operational") {
     if (this.selectedEventIds) this.closeEventDetail();
-    const validViews = new Set(["operational", "catalogue", "conjunctions", "retasking", "decision-lab", "live-data", "learn"]);
+    const validViews = new Set(["operational", "conjunctions", "retasking", "decision-lab", "live-data", "learn"]);
     const nextView = validViews.has(view) ? view : "operational";
     this.activeView = nextView;
     document.querySelectorAll(".nav-item").forEach((item) => {

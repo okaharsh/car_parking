@@ -335,7 +335,6 @@ async function initialize() {
       }
     },
   });
-  const guidedTour = new GuidedTourController(dashboard);
   let restoringFromHistory = false;
   const resolveEventForPair = (pair) => {
     if (!pair) return null;
@@ -387,7 +386,7 @@ async function initialize() {
   };
   decisionLab.bindEvents();
   liveMonitor.bindEvents();
-  guidedTour.bindEvents();
+  new GuidedTourController({ dashboard, retasking, decisionLab, globe }).bindEvents();
   renderLearnView(document.querySelector("#learn-workspace"));
   globe.onSelect = (noradId) => dashboard.selectObject(noradId);
   dashboard.onViewChange = (view) => {

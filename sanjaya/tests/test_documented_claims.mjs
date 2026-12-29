@@ -4,12 +4,12 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { GUIDED_STEPS } from "../frontend/js/guided_tour.js";
 import { LEARN_MODULES } from "../frontend/js/learn_sanjaya.js";
+import { runJourney } from "./guided_journey_run.mjs";
 
 const read = (file) => fs.readFileSync(path.resolve(file), "utf8");
 const learn = JSON.stringify(LEARN_MODULES);
-const tour = JSON.stringify(GUIDED_STEPS);
+const tour = JSON.stringify(await runJourney());
 const html = read("frontend/index.html");
 const docs = ["README.md", ...fs.readdirSync("docs").filter((f) => f.endsWith(".md")).map((f) => `docs/${f}`)];
 
@@ -46,9 +46,9 @@ test("debris in the replay is not described as manoeuvring", () => {
 
 test("Guided Demo does not overstate what is drawn or what the run shows", () => {
   assert.doesNotMatch(tour, /displays 2,120|deceptive|actual Low|resolves cleanly|Retasking Demo/i);
-  assert.match(GUIDED_STEPS[0].happening, /sample/i);
-  assert.match(GUIDED_STEPS[8].why, /estimate/i);
-  assert.match(GUIDED_STEPS[8].why, /control/i);
+  assert.match(tour, /the globe draws a sample/);
+  assert.match(tour, /simulated truth includes random orbit errors/);
+  assert.match(tour, /The sensor, the errors and the truth are all simulated/);
 });
 
 test("documents carry no stale method or screening statements", () => {

@@ -7,10 +7,11 @@
   <script>if (!location.search && !location.hash) location.replace("landing.html");</script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>VYOMA — Space Domain Awareness</title>
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#05070b">
   <link rel="icon" href="data:,">
   <link href="vendor/fonts/fonts.css" rel="stylesheet">
   <link href="css/style.css" rel="stylesheet">
+  <link href="css/theme.css" rel="stylesheet">
   <script type="importmap">
     {
       "imports": {
@@ -33,7 +34,6 @@
         <div class="nav-group" role="group" aria-label="Monitor">
           <span class="nav-group-label" aria-hidden="true">Monitor</span>
           <button class="nav-item active" data-view="operational" title="Satellite catalogue, globe and conjunction events">Home</button>
-          <button class="nav-item" data-view="catalogue" title="What objects are we tracking?">Catalogue</button>
           <button class="nav-item" data-view="conjunctions" title="Which objects may approach each other?">Conjunctions</button>
         </div>
         <span class="nav-sep" aria-hidden="true"></span>
@@ -53,9 +53,14 @@
       <div class="system-status">
         <span id="system-status-dot" class="status-dot"></span>
         <span><small>Data status</small><strong id="system-status-text">INITIALIZING</strong></span>
-        <span id="demo-mode-badge" class="demo-mode-badge" hidden><b>Demo mode</b><i>Simulated sensors</i></span>
+        <a id="landing-play-btn" class="landing-play-btn" href="landing.html"
+          title="Open landing page" aria-label="Open landing page">
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M5 3.2L12.5 8L5 12.8V3.2Z"></path>
+          </svg>
+        </a>
         <button id="guided-demo-toggle" class="demo-tour-btn" type="button"
-          title="Nine-step guided walkthrough of the VYOMA workflow">Launch Demo</button>
+          title="Watch an operator retask a sensor. Space to pause, arrow keys to move, Escape to exit">Launch Demo</button>
         <button id="refresh-data" class="refresh-button" type="button"
           title="Refresh orbital elements (respects CelesTrak 2-hour policy)">↻ Refresh</button>
         <span class="utc-clock"><small>UTC</small><strong id="utc-clock">--:--:--</strong></span>
@@ -254,6 +259,8 @@
             </div>
           </section>
 
+          <details class="more">
+          <summary>State vector, source and cross-check</summary>
           <section class="detail-section">
             <div class="section-label"><span>Position</span><small>KM</small></div>
             <div class="vector-grid">
@@ -285,6 +292,7 @@
             </div>
             <p id="n2yo-compare-result" class="n2yo-compare-result muted" hidden>NOT CONFIGURED</p>
           </section>
+          </details>
         </div>
       </aside>
 
@@ -294,13 +302,16 @@
             <span class="eyebrow">CONJUNCTION WATCH</span>
             <h2>Conjunction events <span id="events-count">0</span></h2>
           </div>
-          <p>Prioritized close approaches ranked by <abbr class="term-tip"
+          <details class="more">
+            <summary>Method and coverage. No collision probability.</summary>
+            <p>Prioritized close approaches ranked by <abbr class="term-tip"
               title="Time of Closest Approach — the predicted instant when two orbital objects reach minimum separation.">TCA</abbr>
             <abbr class="term-tip"
               title="Predicted center-to-center distance between two objects at TCA using nominal trajectories.">miss
               distance</abbr>. <b>Pc unavailable:</b> public OMM records contain no covariance.
           </p>
           <p id="events-scope"></p>
+          </details>
           <button id="open-retasking-demo" class="inline-demo-link" type="button">Intelligent Retasking →</button>
         </div>
 
@@ -596,11 +607,9 @@
                 </div>
                 <div class="rt-exec-col">
                   <div class="rt-exec-group">
-                    <button id="rt-observe-btn" class="rt-btn primary" type="button">Execute Next Observation</button>
-                    <button id="rt-compare-trial-btn" class="rt-btn secondary" type="button">Compare Policies (1 Trial)</button>
+                    <button id="rt-compare-trial-btn" class="rt-btn secondary" type="button" title="This comparison observes with LiDAR only; it does not test sensor choice.">Compare Policies (1 Trial)</button>
                     <button id="rt-compare-mc-btn" class="rt-btn secondary rt-researcher-only" type="button">Compare 8-Trial MC</button>
                   </div>
-                  <div id="rt-observe-feedback" class="rt-observe-feedback" hidden aria-live="polite"></div>
                   <div id="rt-compare-feedback-row" class="rt-compare-feedback-row" hidden>
                     <span id="rt-compare-feedback" class="rt-compare-feedback" aria-live="polite"></span>
                     <button id="rt-view-compare-btn" class="rt-link-btn" type="button" hidden>View Impact &amp; Analysis →</button>
@@ -609,6 +618,31 @@
               </div>
             </article>
           </div>
+
+          <section id="rt-selection" class="rt-selection" aria-label="Decision Impact selection">
+            <div class="rt-selection-next">
+              <div class="rt-selection-info" aria-live="polite">
+                <h4>Decision Impact Selection</h4>
+                <span class="rt-sel-label">NEXT SELECTED OBSERVATION</span>
+                <p id="rt-sel-status" class="rt-sel-status">Calculating selection…</p>
+                <div id="rt-sensor-pick" class="rt-sensor-pick" hidden>
+                  <dl class="rt-sel-grid">
+                    <div><dt>Selected Sensor</dt><dd id="rt-sensor-name"></dd></div>
+                    <div><dt>Selected Target</dt><dd id="rt-sensor-target"></dd></div>
+                  </dl>
+                  <p><b>Expected Decision Impact:</b> <span id="rt-sensor-eig"></span></p>
+                  <p><b>Selection Reason:</b> <span id="rt-sensor-why"></span></p>
+                </div>
+              </div>
+              <button id="rt-observe-btn" class="rt-btn primary" type="button">Execute Next Observation</button>
+            </div>
+            <div class="rt-selection-last">
+              <span id="rt-sel-last-label" class="rt-sel-label">LAST COMPLETED OBSERVATION</span>
+              <p id="rt-sel-last">No observation completed yet.</p>
+              <ol id="rt-fire-steps" class="rt-fire-steps" hidden aria-label="Sensor firing sequence"></ol>
+              <div id="rt-observe-feedback" class="rt-observe-feedback" hidden aria-live="polite"></div>
+            </div>
+          </section>
 
           <section id="rt-ov-last-obs" class="rt-ov-last-obs" hidden aria-label="Latest Observation Result" aria-live="polite"></section>
 
@@ -955,7 +989,7 @@
             <!-- 4. 8-Trial Policy Comparison -->
             <article id="rt-comparison-panel" class="rt-module">
               <div class="rt-module-head">
-                <div><span class="eyebrow">4 · POLICY BENCHMARK</span><h4>8-Trial Policy Comparison</h4></div>
+                <div><span class="eyebrow">4 · POLICY BENCHMARK · LIDAR ONLY</span><h4>8-Trial Policy Comparison</h4></div>
                 <div class="rt-impact-actions">
                   <span id="rt-compare-mode-badge" class="rt-chip">—</span>
                   <button id="rt-impact-run-8trial-btn" class="rt-btn primary sm" type="button">Run 8-Trial Benchmark</button>
@@ -1126,6 +1160,7 @@
                   <option value="name">Sort: Name</option>
                 </select>
                 <span id="live-sat-match-count" class="muted">—</span>
+                <label class="columns-toggle"><input id="live-all-columns" type="checkbox"> All columns</label>
               </div>
             </div>
             <div class="rt-log-wrap live-sat-wrap">
@@ -1205,25 +1240,6 @@
       </section>
     </main>
 
-    <aside id="guided-tour-dock" class="guided-tour-dock" hidden aria-label="Guided walkthrough">
-      <div class="tour-head">
-        <div>
-          <span id="tour-step-badge" class="rt-badge ok">STEP 1 / 9</span>
-          <h3 id="tour-title">Guided Demo</h3>
-        </div>
-        <button id="tour-close" class="close-button" type="button" aria-label="Exit Demo">×</button>
-      </div>
-      <div class="tour-body">
-        <p><strong>What is happening:</strong> <span id="tour-happening"></span></p>
-        <p><strong>Why:</strong> <span id="tour-why"></span></p>
-        <p><strong>What to observe:</strong> <span id="tour-observe"></span></p>
-        <p class="tour-action-row"><strong>Next action:</strong> <span id="tour-action"></span></p>
-      </div>
-      <div class="tour-footer">
-        <button id="tour-prev" class="rt-btn secondary" type="button">← Previous</button>
-        <button id="tour-next" class="rt-btn primary" type="button">Next Step →</button>
-      </div>
-    </aside>
   </div>
 
   <script type="module" src="js/app.js"></script>

@@ -7,6 +7,8 @@ import {
   buildResetPayloadFromInputs,
   buildSelectionExplanation,
   canExecuteObservation,
+  describeSensorPick,
+  formatMeasurement,
   describeStationVisibility,
   extractCategoryProbabilities,
   filterTrackingAssociations,
@@ -620,6 +622,8 @@ export class RetaskingController {
       await fn();
     } catch (err) {
       this.lastError = err?.message || "Retasking API request failed";
+      // What is on screen may no longer be what the server would do.
+      if (!statusLabel.startsWith("COMPARING")) this.staleState = this.state;
       this._renderErrorState();
     } finally {
       this.inFlight = false;
@@ -714,8 +718,28 @@ export class RetaskingController {
     });
   }
 
+  /** Sensor fires, measurement arrives, estimator updates: revealed in turn by CSS delays. */
+  _showFireSteps(pick, phase, obs = null) {
+    const el = document.querySelector("#rt-fire-steps");
+    if (!el) return;
+    el.hidden = !pick?.sensor;
+    if (el.hidden) return;
+    const steps = [`${pick.sensor} fires at NORAD ${pick.norad}`];
+    if (phase === "updated") {
+      steps.push("Measurement received", "Estimator updated");
+      const after = obs?.screening_after;
+      if (after) {
+        steps.push(`Position σ ${fmt(obs.pre_pos_rss_std_km, 3)} → ${fmt(obs.post_pos_rss_std_km, 3)} km · miss ${fmt(after.d_miss_est_km, 3)} km (${formatRiskBandLabel(after.estimated_risk_band)})`);
+      }
+    }
+    if (phase === "no-return") steps.push("No return received", "Estimate unchanged");
+    el.className = `rt-fire-steps is-${phase}`;
+    el.innerHTML = steps.map((t) => `<li>${escapeHtml(t)}</li>`).join("");
+  }
+
   _setObservationFeedback(message, tone = "busy") {
     this.observationFeedback = message ? { message, tone } : null;
+    if (!message || tone === "error") this._showFireSteps(null);
     const el = document.querySelector("#rt-observe-feedback");
     if (!el) return;
     if (!message) {
@@ -727,17 +751,54 @@ export class RetaskingController {
     el.hidden = false;
     el.textContent = message;
     el.className = `rt-observe-feedback is-${tone}`;
+    if (tone === "busy") {
+      el.innerHTML = `
+        <span class="rt-sensor-ping-row">
+          <span class="rt-sensor-ping-dot" aria-hidden="true"></span>
+          <span class="rt-sensor-ping-text">${escapeHtml(message)}</span>
+        </span>
+        <span class="rt-sensor-beam" aria-hidden="true">
+          <span class="rt-sensor-node">ALMATY</span>
+          <span class="rt-sensor-track"><i class="rt-sensor-pulse"></i></span>
+          <span class="rt-sensor-node">TARGET</span>
+        </span>`;
+    }
+  }
+
+  _triggerSensorFirePulse(btn, fired = false) {
+    if (!btn?.classList) return;
+    btn.classList.remove("is-sensor-fired");
+    if (!fired) return;
+    // Trigger reflow so repeated clicks replay the pulse animation cleanly
+    void btn.offsetWidth;
+    btn.classList.add("is-sensor-fired");
+    clearTimeout(this._sensorPulseTimer);
+    this._sensorPulseTimer = setTimeout(() => {
+      btn.classList?.remove?.("is-sensor-fired");
+    }, 950);
   }
 
   async executeNextObservation() {
     if (!this.backendAvailable) return;
-    this._setObservationFeedback("Executing simulated LiDAR observation & EKF update…", "busy");
+    const obsBtn = document.querySelector("#rt-observe-btn");
+    obsBtn?.classList?.add?.("is-sensor-firing");
+    const pick = describeSensorPick(this.state);
+    if (pick.status === "unavailable") return;
+    this._showFireSteps(pick, "firing");
+    const firing = {
+      lidar: "Firing simulated two-way LiDAR pulse",
+      radar: "Firing simulated radar (range and range rate)",
+      optical: "Taking simulated optical angles",
+    }[pick.sensorType] || "Running the simulated sensor";
+    this._setObservationFeedback(`${firing} & updating EKF…`, "busy");
     await this._withLock("EXECUTING OBS", async () => {
       try {
         const obsRes = await fetchJsonStrict("/api/retasking/observe", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({}),
+          body: JSON.stringify(pick.status === "ready"
+            ? { expected_sensor: pick.sensorType, expected_target: pick.target, expected_slot: pick.slot }
+            : {}),
         });
         this.lastObservationResult = obsRes;
         const [state, conj] = await Promise.all([
@@ -745,7 +806,9 @@ export class RetaskingController {
           fetchJsonStrict("/api/retasking/conjunction"),
         ]);
         this.state = { ...state, conjunction: conj };
+        this._showFireSteps(pick, obsRes.executed && obsRes.observation ? "updated" : "no-return", obsRes.observation);
         if (obsRes.executed && obsRes.observation) {
+          this._triggerSensorFirePulse(obsBtn, true);
           const redKm = obsRes.ekf_update?.pos_rss_reduction_km;
           const sigmaPre = obsRes.conjunction_before?.sigma_miss_tca_km;
           const sigmaPost = obsRes.conjunction_after?.sigma_miss_tca_km;
@@ -764,14 +827,18 @@ export class RetaskingController {
             tone,
           );
         } else {
+          this._triggerSensorFirePulse(obsBtn, false);
           this.lastError = obsRes.reason || "Observation not executed.";
           this._setObservationFeedback(this.lastError, "error");
         }
         this.render();
       } catch (err) {
+        this._triggerSensorFirePulse(obsBtn, false);
         const msg = err?.message || "Observation request failed.";
         this._setObservationFeedback(`Failed: ${msg}`, "error");
         throw err;
+      } finally {
+        obsBtn?.classList?.remove?.("is-sensor-firing");
       }
     });
   }
@@ -991,8 +1058,57 @@ export class RetaskingController {
       obsBtn.textContent = check.label;
       obsBtn.title = check.reason;
     }
+    this._renderSelection();
 
     this._renderExportControls();
+  }
+
+  /** The next observation and the last completed one, kept visibly apart. */
+  _renderSelection() {
+    const card = document.querySelector("#rt-sensor-pick");
+    const status = document.querySelector("#rt-sel-status");
+    if (!card || !status) return;
+    const set = (selector, text) => {
+      const el = document.querySelector(selector);
+      if (el) el.textContent = text;
+    };
+    const executing = this.inFlight && this.lastActionStatus === "EXECUTING OBS";
+    const reloading = this.inFlight && /^(LOADING|SYNCING|POLICY|RESETTING)/.test(this.lastActionStatus || "");
+    const log = Array.isArray(this.state?.observation_log) ? this.state.observation_log : [];
+    const last = log[log.length - 1];
+    set("#rt-sel-last-label", executing ? "EXECUTING NOW" : "LAST COMPLETED OBSERVATION");
+    const lastLine = document.querySelector("#rt-sel-last");
+    if (lastLine) {
+      lastLine.hidden = executing;
+      lastLine.textContent = last
+        ? `${last.sensor_name || "LiDAR"} on NORAD ${last.norad_id} · slot ${last.slot}`
+        : "No observation completed yet.";
+    }
+    if (executing) return; // Keep showing what is being fired.
+    if (!last) {
+      this._showFireSteps(null);
+      if (this.observationFeedback?.tone !== "error") this._setObservationFeedback(null);
+    }
+
+    let pick = describeSensorPick(reloading ? null : this.state);
+    if (!this.backendAvailable || (!reloading && this.lastError && (!this.state || this.staleState === this.state))) {
+      pick = { status: "unavailable", title: "Selection unavailable — refresh required", why: this.lastError || "The retasking server is not reachable." };
+      const button = document.querySelector("#rt-observe-btn");
+      if (button) button.disabled = true;
+    } else if (pick.status === "unavailable") {
+      const button = document.querySelector("#rt-observe-btn");
+      if (button) button.disabled = true;
+    }
+
+    const ready = pick.status === "ready";
+    card.hidden = !ready;
+    status.hidden = ready;
+    status.className = `rt-sel-status is-${pick.status}`;
+    status.textContent = [pick.title, pick.why].filter(Boolean).join(" · ");
+    set("#rt-sensor-name", ready ? pick.sensor : "");
+    set("#rt-sensor-target", ready ? `NORAD ${pick.norad}` : "");
+    set("#rt-sensor-eig", ready ? pick.eig : "");
+    set("#rt-sensor-why", ready ? pick.why : "");
   }
 
   _renderExportControls() {
@@ -1339,14 +1455,15 @@ export class RetaskingController {
 
     if (summaryEl) {
       if (!log.length) {
-        summaryEl.innerHTML = `<div class="rt-empty-msg">No simulated two-way LiDAR observation executed yet. Click <b>Execute Next Observation</b> above.</div>`;
+        summaryEl.innerHTML = `<div class="rt-empty-msg">No simulated sensor observation executed yet. Click <b>Execute Next Observation</b> above.</div>`;
       } else {
         const last = log[log.length - 1];
         summaryEl.innerHTML = `
           <div><span>Latest Target</span><strong>NORAD ${escapeHtml(last.norad_id)} (${escapeHtml(last.target)})</strong></div>
-          <div><span>Simulated Range z</span><strong>${fmt(last.z_meas?.[0], 4)} km</strong></div>
-          <div><span>Predicted h(x⁻)</span><strong>${fmt(last.h_pred?.[0], 4)} km</strong></div>
-          <div><span>Innovation ν / NIS</span><strong>${fmt(last.innovation?.[0], 4)} km · ${fmt(last.nis, 3)}</strong></div>
+          <div><span>Sensor</span><strong>${escapeHtml(last.sensor_name || "LiDAR")}</strong></div>
+          <div><span>Simulated Measurement z</span><strong>${escapeHtml(formatMeasurement(last, last.z_meas, 4))}</strong></div>
+          <div><span>Predicted h(x⁻)</span><strong>${escapeHtml(formatMeasurement(last, last.h_pred, 4))}</strong></div>
+          <div><span>Innovation ν / NIS</span><strong>${escapeHtml(formatMeasurement(last, last.innovation, 4))} · ${fmt(last.nis, 3)}</strong></div>
           <div><span>Target Pos σ (Pre → Post)</span><strong>${fmt(last.pre_pos_rss_std_km, 3)} → ${fmt(last.post_pos_rss_std_km, 3)} km</strong></div>
           <div><span>Joseph Form PSD</span><strong>${last.posterior_is_psd ? "PSD VERIFIED" : "NON-PSD"}</strong></div>`;
       }
@@ -1364,8 +1481,8 @@ export class RetaskingController {
               <td>#${item.slot}</td>
               <td>+${item.offset_seconds}s</td>
               <td>${escapeHtml(item.norad_id)}</td>
-              <td>${fmt(item.z_meas?.[0], 4)}</td>
-              <td>${fmt(item.innovation?.[0], 4)}</td>
+              <td>${escapeHtml(item.sensor_name || "LiDAR")}: ${escapeHtml(formatMeasurement(item, item.z_meas, 4))}</td>
+              <td>${escapeHtml(formatMeasurement(item, item.innovation, 4))}</td>
               <td>${fmt(item.nis, 3)}</td>
               <td>${fmt(item.pre_pos_rss_std_km, 3)} → ${fmt(item.post_pos_rss_std_km, 3)} km</td>
             </tr>`)
@@ -2658,8 +2775,8 @@ export class RetaskingController {
       : Number.isFinite(Number(prePos)) && Number.isFinite(Number(postPos))
         ? Number(prePos) - Number(postPos)
         : null;
-    const zMeas = Array.isArray(latestObs.z_meas) && latestObs.z_meas.length ? `${fmt(latestObs.z_meas[0], 3)} km` : "—";
-    const hPred = Array.isArray(latestObs.h_pred) && latestObs.h_pred.length ? `${fmt(latestObs.h_pred[0], 3)} km` : "—";
+    const zMeas = formatMeasurement(latestObs, latestObs.z_meas);
+    const hPred = formatMeasurement(latestObs, latestObs.h_pred);
     const conjBefore = res?.conjunction_before || latestObs.screening_before || {};
     const conjAfter = res?.conjunction_after || latestObs.screening_after || {};
     const missBefore = conjBefore.d_miss_est_km;
@@ -2723,7 +2840,7 @@ export class RetaskingController {
     el.className = `rt-ov-last-obs${cardToneClass}`;
     el.innerHTML = `
       <div class="rt-ov-last-obs-head">
-        <strong>Latest Observation Result · NORAD ${escapeHtml(latestObs.norad_id ?? "—")} · ${escapeHtml(sc.station?.name || "Almaty")} LiDAR</strong>
+        <strong>Last Completed Observation · NORAD ${escapeHtml(latestObs.norad_id ?? "—")} · ${escapeHtml(latestObs.station || sc.station?.name || "Almaty")} ${escapeHtml(latestObs.sensor_name || "LiDAR")}</strong>
         <span class="sim-pill">SIMULATED · EKF UPDATED</span>
       </div>
       <div class="rt-obs-grid">
@@ -2868,7 +2985,7 @@ export class RetaskingController {
       const obsLog = Array.isArray(this.state?.observation_log) ? this.state.observation_log : [];
       const bodyHtml = mode === "table"
         ? `<table class="rt-table"><thead><tr><th>Sensor</th><th>Feasible</th><th>Planned</th><th>Completed</th><th>Remaining Cap</th></tr></thead><tbody>${model.sensors.map((s) => {
-          const done = s.sensorType === "lidar" ? obsLog.length : 0;
+          const done = obsLog.filter((o) => (o.sensor_type || "lidar") === s.sensorType).length;
           return `<tr><td><b>${escapeHtml(s.label)}</b></td><td>${s.feasibleCount}</td><td>${s.assignedObservations}</td><td>${done}</td><td>${s.remainingCapacity ?? "Not available"}</td></tr>`;
         }).join("")}</tbody></table>`
         : renderDonutChartSvg(slices, {
@@ -3055,13 +3172,13 @@ export class RetaskingController {
         y: o.post_pos_rss_std_km,
       }));
       const noObsNote = obsLog.length === 0
-        ? `<p class="rt-impact-note">No simulated observation has been applied yet, so before and after estimates remain unchanged. Click <b>Execute Next Observation</b> on Overview to apply a simulated LiDAR update.</p>`
+        ? `<p class="rt-impact-note">No simulated observation has been applied yet, so before and after estimates remain unchanged. Click <b>Execute Next Observation</b> on Overview to apply a simulated sensor update.</p>`
         : "";
       estCharts.innerHTML = `${noObsNote}
         <div class="rt-two-col">
         <div>${wrapChartContainer({
           title: "Before vs After Observation Uncertainty",
-          subtitle: "Predicted 1-sigma spread before and after simulated LiDAR updates",
+          subtitle: "Predicted 1-sigma spread before and after simulated sensor updates",
           units: "km",
           legendItems: [{ label: "Before", color: "#f59e0b" }, { label: "After", color: "#2dd4bf" }],
           bodyHtml: renderGroupedBarChartSvg(pairs, { unit: "km" }),

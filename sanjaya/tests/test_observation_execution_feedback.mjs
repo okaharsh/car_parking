@@ -110,7 +110,7 @@ test("executeNextObservation updates Overview feedback, result card, cumulative 
     session_config: { max_observations: 6 },
     progress: { total_observations_executed: obsLog.length, budget_remaining: 6 - obsLog.length },
     observation_log: [...obsLog],
-    next_recommendation: { can_observe: obsLog.length < 6, selected_target: "object_b", selected_norad_id: 33741 },
+    next_recommendation: { can_observe: obsLog.length < 6, selected_sensor: "lidar", selected_sensor_name: "LiDAR", selected_target: "object_b", selected_norad_id: 33741, slot: obsLog.length },
   });
 
   globalThis.fetch = async (url) => {

@@ -156,7 +156,6 @@ test("index.html includes conjunction controls, N2YO cross-check, and preserves 
     "investigate-in-retasking",
     "refresh-data",
     "guided-demo-toggle",
-    "demo-mode-badge",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing #${id} in frontend/index.html`);
   }

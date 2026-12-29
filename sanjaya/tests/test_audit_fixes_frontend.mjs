@@ -67,37 +67,3 @@ test("Live Data states the same freshness limits as the rest of the app", async 
   assert.match(text, /Fresh \(<24h\)/);
   assert.match(text, /Stale \(>=48h\)/);
 });
-
-test("tour titles carry one step number only, and narrated distances say how many observations they need", async () => {
-  const { GUIDED_STEPS } = await import("../frontend/js/guided_tour.js");
-  for (const step of GUIDED_STEPS) assert.doesNotMatch(step.title, /Steps? \d/);
-  assert.match(GUIDED_STEPS.at(-1).why, /after six observations.*22\.49 km/);
-});
-
-test("the tour tells the layout which side to keep clear for its card", async () => {
-  const { GuidedTourController, GUIDED_STEPS } = await import("../frontend/js/guided_tour.js");
-  const attrs = new Map();
-  const shell = { setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k) };
-  const el = () => ({ hidden: false, textContent: "", classList: { add() {}, remove() {} } });
-  const prev = globalThis.document;
-  const els = new Map([[".app-shell", shell]]);
-  globalThis.document = {
-    querySelector: (s) => {
-      if (!els.has(s)) els.set(s, s.startsWith("#tour") || s === "#guided-tour-dock" ? el() : null);
-      return els.get(s);
-    },
-    querySelectorAll: () => [],
-  };
-  try {
-    const tour = new GuidedTourController({ activeView: "", setActiveView() {} });
-    tour.start();
-    assert.equal(attrs.get("data-demo-dock"), "right");
-    tour.stepIndex = GUIDED_STEPS.findIndex((s) => s.dock === "left");
-    tour.render();
-    assert.equal(attrs.get("data-demo-dock"), "left");
-    tour.close();
-    assert.equal(attrs.has("data-demo-dock"), false);
-  } finally {
-    globalThis.document = prev;
-  }
-});

@@ -4,7 +4,6 @@ import path from "node:path";
 import test from "node:test";
 
 import { Dashboard } from "../frontend/js/dashboard.js";
-import { GUIDED_STEPS, GuidedTourController } from "../frontend/js/guided_tour.js";
 import { describeStationVisibility } from "../frontend/js/retasking_helpers.js";
 
 const html = fs.readFileSync(path.resolve("frontend/index.html"), "utf8");
@@ -127,22 +126,7 @@ test("station panel lists as eligible only what can still be scheduled", () => {
   assert.equal(low.badges.object_b.text, "BELOW MASK");
 });
 
-test("the demo card moves left on steps whose content sits on the right", () => {
-  const get = fakeDom();
-  const tour = new GuidedTourController({ activeView: "operational", setActiveView() {} });
-  tour.start();
-
-  const left = [];
-  for (let step = 1; step <= GUIDED_STEPS.length; step += 1) {
-    if (step > 1) tour.next();
-    if (get("#guided-tour-dock").classList.contains("dock-left")) left.push(step);
-  }
-  assert.deepEqual(left, [3, 5, 6, 7, 8, 9]);
-  assert.match(fs.readFileSync(path.resolve("frontend/css/style.css"), "utf8"), /\.guided-tour-dock\.dock-left\s*\{/);
-});
-
 test("retasking 5-section mission architecture matches Overview -> Targets -> Sensors -> Schedule -> Impact order", () => {
   const sections = [...html.matchAll(/data-rt-panel="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(sections, ["overview", "targets", "sensors", "impact"]);
-  assert.doesNotMatch(JSON.stringify(GUIDED_STEPS), /below or in the control bar/);
 });

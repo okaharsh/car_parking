@@ -88,7 +88,7 @@ export function canExecuteObservation(state, inFlight = false, options = {}) {
     return {
       allowed: false,
       label: "Disabled (Catalogue Only)",
-      reason: "CATALOGUE_ONLY policy schedules zero simulated LiDAR observations.",
+      reason: "CATALOGUE_ONLY policy schedules zero simulated sensor observations.",
     };
   }
   const budgetRem = state.progress?.budget_remaining;
@@ -107,6 +107,65 @@ export function canExecuteObservation(state, inFlight = false, options = {}) {
     allowed: true,
     label: `Execute Observation (${rec.selected_norad_id ?? rec.selected_target})`,
     reason: rec.reason || "Eligible target ready.",
+  };
+}
+
+/** A measurement or prediction vector in the units of the sensor that produced it. */
+export function formatMeasurement(obs, values, digits = 3) {
+  if (!Array.isArray(values) || !values.length) return "—";
+  const n = (v, d = digits) => (Number.isFinite(Number(v)) ? Number(v).toFixed(d) : "—");
+  if (obs?.sensor_type === "optical") {
+    const deg = (v) => n((Number(v) * 180) / Math.PI, 4);
+    return `az ${deg(values[0])}° · el ${deg(values[1])}°`;
+  }
+  if (obs?.sensor_type === "radar") return `${n(values[0])} km · ${n(values[1], 4)} km/s`;
+  return `${n(values[0])} km`;
+}
+
+/**
+ * What Execute will do next, from the backend's own recommendation. Nothing is chosen here.
+ * status: "ready", "calculating", "none" (nothing to fire) or "unavailable" (refresh required).
+ */
+export function describeSensorPick(state) {
+  const blank = { sensor: null, sensorType: null, target: null, slot: null, norad: null, eig: null };
+  if (!state) return { ...blank, status: "calculating", title: "Calculating selection…", why: "" };
+  const rec = state.next_recommendation;
+  const check = canExecuteObservation(state);
+  if (!check.allowed) {
+    let title = "No observation this slot";
+    if (state.active_policy === "CATALOGUE_ONLY") title = "No observation under Catalogue Only";
+    else if (state.progress?.pass_complete) title = "Pass window complete";
+    else if (state.progress?.budget_remaining != null && state.progress.budget_remaining <= 0) title = "Observation budget used";
+    else if (rec?.visibility_available === false) title = "No eligible sensor";
+    return { ...blank, status: "none", title, why: check.reason };
+  }
+  if (!rec.selected_sensor) {
+    return {
+      ...blank,
+      status: "unavailable",
+      title: "Selection unavailable — refresh required",
+      why: "The running server did not report a sensor choice. Restart it, then refresh this page.",
+    };
+  }
+  const eig = rec.expected_information_gain_nats;
+  const options = rec.sensor_options || [];
+  // A sensor that can see neither object is worth naming, so its absence is explained.
+  const blind = [...new Set(options.map((o) => o.sensor_name))]
+    .filter((name) => options.every((o) => o.sensor_name !== name || !o.eligible));
+  const notes = blind.map((name) => {
+    const reasons = [...new Set(options.filter((o) => o.sensor_name === name).map((o) => o.unavailable_reason))];
+    return ` ${name} cannot observe now (${reasons.join(", ").toLowerCase().replaceAll("_", " ")}).`;
+  });
+  return {
+    status: "ready",
+    title: "",
+    sensor: rec.selected_sensor_name,
+    sensorType: rec.selected_sensor,
+    target: rec.selected_target,
+    slot: rec.slot,
+    norad: rec.selected_norad_id,
+    eig: Number.isFinite(eig) ? `${Number(eig).toFixed(5)} nats` : "not used by this policy",
+    why: `${rec.selection_reason || ""}${notes.join("")}`,
   };
 }
 
@@ -153,7 +212,8 @@ export function buildSelectionExplanation(rec, scenario) {
       const miOth = Number(sOth.mi_score_nats || 0).toFixed(5);
       const dvSel = Number(sSel.delta_var_miss_km2 || 0).toFixed(4);
       const dvOth = Number(sOth.delta_var_miss_km2 || 0).toFixed(4);
-      return `Selected ${targetLabel} under DECISION_IMPACT: expected entropy reduction of the separation band (at the fixed catalogue TCA, not at closest approach) ${miSel} nats (Δσ²_miss ${dvSel} km²) exceeds ${noradMap[other]} (${miOth} nats, Δσ²_miss ${dvOth} km²).`;
+      const via = rec.selected_sensor_name ? ` with ${rec.selected_sensor_name}` : "";
+      return `Selected ${targetLabel}${via} under DECISION_IMPACT: expected entropy reduction of the separation band (at the fixed catalogue TCA, not at closest approach) ${miSel} nats (Δσ²_miss ${dvSel} km²) exceeds ${noradMap[other]} (${miOth} nats, Δσ²_miss ${dvOth} km²).`;
     }
     return `Selected ${targetLabel} under DECISION_IMPACT by highest expected entropy reduction of the separation band at the fixed catalogue TCA, not at closest approach.`;
   }

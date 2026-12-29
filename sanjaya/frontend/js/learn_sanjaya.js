@@ -115,7 +115,7 @@ export const LEARN_MODULES = [
       "Each new simulated range observation pulls the estimated satellite position closer to reality and shrinks the uncertainty bubble around it, keeping mathematical covariance matrices valid and stable.",
     technical:
       "backend/retasking/ekf.py propagates 6x6 covariances via central-difference Cowell+J2 state transition matrices (with zero or CWNA-RIC process noise) and executes Joseph-form updates: P+ = (I - K H) P- (I - K H)^T + K R K^T followed by symmetrization and eigenvalue PSD verification.",
-    does: "Assimilates simulated two-way LiDAR measurements to update 6D orbit state and covariance, then propagates posterior state/covariance to TCA.",
+    does: "Assimilates simulated LiDAR, radar or optical measurements to update 6D orbit state and covariance, then propagates posterior state/covariance to TCA.",
     why: "Standard covariance subtraction (I - K H) P can lose symmetry or positive semidefiniteness under finite floating-point precision; Joseph form guarantees PSD stability.",
     how: "Computes Kalman gain K, innovation nu, single-step NIS, and updates object state and 6x6 covariance in TEME.",
     inputs: "Predicted 6D state/covariance, simulated measurement z_meas, noise R, and measurement Jacobian H.",
@@ -130,12 +130,12 @@ export const LEARN_MODULES = [
       "When two objects are visible overhead at the same time, the sensor can only point at one. Round Robin alternates, Uncertainty Only picks the larger position spread, and DECISION_IMPACT picks the observation expected to reduce doubt about the screening category the most. In tests so far it has not been shown to beat Round Robin when six observations are available.",
     technical:
       "backend/retasking/policy.py compares four policies on identical paired trials: CATALOGUE_ONLY (0 obs), ROUND_ROBIN (alternating eligible targets), UNCERTAINTY_ONLY (max Tr(P_pos)), and DECISION_IMPACT (maximizing 3D classification mutual information H_3D(C_pre) - E_z[H_3D(C_post | z)] over 15-node Gauss-Hermite innovation quadrature).",
-    does: "Scores eligible targets using counterfactual Kalman updates propagated to TCA and recommends the highest-value observation.",
+    does: "Scores each eligible sensor and object pair using counterfactual Kalman updates propagated to TCA and recommends the highest-value observation.",
     why: "Uncertainty that does not affect the distance band can dominate raw trace; the entropy score looks only at the band of separation at the fixed catalogue TCA, not at closest approach, and chooses which object to observe, not when. Whether that helps depends on the geometry and the observation budget.",
     how: "Propagates hypothetical posterior covariance + mean shifts for each Gauss-Hermite quadrature node and evaluates 3D Rao-Blackwellized Sobol risk-band distributions.",
     inputs: "Current causal 6D states/covariances for both objects, eligible visible targets, station geometry, and time-to-TCA.",
     outputs: "Selected target, plain-English decision rationale, EIG scores (mi_score_nats), and policy benchmark metrics.",
-    connectsTo: "Controls which object receives Stage 2B Simulated LiDAR observation and closes the loop to Conjunction Reassessment.",
+    connectsTo: "Controls which simulated sensor observes which object and closes the loop to Conjunction Reassessment.",
   },
   {
     id: "reassessment",
@@ -146,7 +146,7 @@ export const LEARN_MODULES = [
     technical:
       "backend/retasking/service.py and backend/retasking/policy.py compute Rao-Blackwellized 2^10-point deterministic midpoint-shifted Sobol 3D Gaussian integrals over boundaries (<1 km, 1-5 km, 5-25 km, >25 km), avoiding up to 0.386 boundary probability error observed in legacy 1D folded-normal approximations.",
     does: "Compares Before vs After miss distance estimate, TCA miss-axis sigma, category probabilities, Shannon entropy, and risk band.",
-    why: "Shows how follow-up measurements change the estimate (for example, one seeded replay moves from 3.410 km Medium to 22.487 km Low).",
+    why: "Shows how follow-up measurements change the estimate (for example, one seeded replay moves from 3.410 km Medium to 23.186 km Low).",
     how: "Integrates the exact 1D conditional Gaussian slice along the dominant relative position covariance eigenvector across 1,024 Sobol samples in orthogonal 2D planes.",
     inputs: "Pre-observation and post-observation TCA relative miss vector and 3x3 relative position covariance.",
     outputs: "Before/After stacked 3D category probabilities, estimated risk band shift, and 4-policy benchmark summary.",

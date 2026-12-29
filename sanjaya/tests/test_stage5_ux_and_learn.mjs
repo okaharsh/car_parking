@@ -4,8 +4,8 @@ import path from "node:path";
 import test from "node:test";
 
 import { LEARN_MODULES } from "../frontend/js/learn_sanjaya.js";
-import { GUIDED_STEPS } from "../frontend/js/guided_tour.js";
 import { classifyCatalogueRecord } from "../frontend/js/orbit_math.js";
+import { runJourney } from "./guided_journey_run.mjs";
 
 test("Learn SANJAYA includes all 11 required domain modules with expandable technical contracts", () => {
   assert.equal(LEARN_MODULES.length, 11);
@@ -31,19 +31,14 @@ test("Learn SANJAYA includes all 11 required domain modules with expandable tech
   }
 });
 
-test("Guided Demo Tour has 9 sequential manual steps covering mission-control views cleanly", () => {
-  assert.equal(GUIDED_STEPS.length, 9);
-  const views = new Set(GUIDED_STEPS.map((s) => s.view));
-  for (const v of ["operational", "catalogue", "conjunctions", "retasking"]) {
-    assert.ok(views.has(v), `Expected Guided Demo step for view "${v}"`);
-  }
-  for (const step of GUIDED_STEPS) {
-    assert.ok(step.title && step.happening && step.why && step.observe && step.nextAction);
-    assert.equal(typeof step.autoExecute, "undefined", "Guided Demo steps must remain strictly manual");
-  }
+test("the Guided Demo's operator goes through Home, Conjunctions, Retasking and the Lab by clicking", async () => {
+  const steps = (await runJourney()).flatMap((beat) => beat.steps);
+  const views = steps.filter(([type]) => type === "view").map(([, name]) => name);
+  assert.deepEqual(views, ["operational", "conjunctions", "decision-lab", "retasking"]);
+  assert.ok(steps.some(([type, target]) => type === "click" && target === "#investigate-in-retasking"));
 });
 
-test("index.html preserves simplified navigation, catalogue home, context guides, tooltips, Learn workspace, and tour dock", () => {
+test("index.html preserves simplified navigation, catalogue home, context guides, tooltips, and Learn workspace", () => {
   const html = fs.readFileSync(path.resolve("frontend/index.html"), "utf8");
   for (const id of [
     "object-search",
@@ -53,16 +48,11 @@ test("index.html preserves simplified navigation, catalogue home, context guides
     "event-alert-why",
     "investigate-in-retasking",
     "learn-workspace",
-    "guided-tour-dock",
-    "tour-prev",
-    "tour-next",
-    "tour-close",
   ]) {
     assert.ok(html.includes(`id="${id}"`), `Missing UX simplification element #${id}`);
   }
   for (const label of [
     ">Home<",
-    ">Catalogue<",
     ">Conjunctions<",
     ">Retasking<",
     ">Lab<",
@@ -71,6 +61,7 @@ test("index.html preserves simplified navigation, catalogue home, context guides
   ]) {
     assert.ok(html.includes(label), `Missing simplified nav label "${label}"`);
   }
+  assert.ok(!html.includes('data-view="catalogue"'), "Catalogue nav tab should be removed");
   assert.match(html, /class="context-guide[ "]/);
   assert.match(html, /class="term-tip"/);
   assert.match(html, /STEP 1/);
