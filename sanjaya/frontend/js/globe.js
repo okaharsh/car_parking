@@ -100,45 +100,52 @@ class GLTFSpecularGlossinessPlugin {
   }
 }
 
+function hexToRgba(hex, alpha) {
+  const clean = String(hex || "#ffffff").replace("#", "");
+  const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, "$1$1") : clean, 16);
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
 function createMarkerTexture(fillHex, ringHex) {
-  const size = 64;
+  const size = 128;
   const canvas = document.createElement("canvas");
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext("2d");
   const c = size / 2;
 
-  // Soft dark outer contrast halo so markers stay visible over clouds and bright terrain
-  const halo = ctx.createRadialGradient(c, c, 8, c, c, 30);
-  halo.addColorStop(0, "rgba(4, 9, 16, 0.85)");
-  halo.addColorStop(0.55, "rgba(4, 9, 16, 0.45)");
-  halo.addColorStop(1, "rgba(4, 9, 16, 0)");
-  ctx.fillStyle = halo;
+  // 1. Wide smooth colored outer glow halo (no hard edge)
+  const outerGlow = ctx.createRadialGradient(c, c, 0, c, c, c - 2);
+  outerGlow.addColorStop(0.0, hexToRgba(ringHex, 0.95));
+  outerGlow.addColorStop(0.14, hexToRgba(fillHex, 0.85));
+  outerGlow.addColorStop(0.28, hexToRgba(fillHex, 0.42));
+  outerGlow.addColorStop(0.52, hexToRgba(fillHex, 0.14));
+  outerGlow.addColorStop(0.78, hexToRgba(fillHex, 0.035));
+  outerGlow.addColorStop(1.0, hexToRgba(fillHex, 0.0));
+  ctx.fillStyle = outerGlow;
   ctx.beginPath();
-  ctx.arc(c, c, 30, 0, Math.PI * 2);
+  ctx.arc(c, c, c - 2, 0, Math.PI * 2);
   ctx.fill();
 
-  // Outer crisp ring
+  // 2. Smooth luminous inner bloom + bright crisp core
+  const core = ctx.createRadialGradient(c, c, 0, c, c, c * 0.24);
+  core.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
+  core.addColorStop(0.32, hexToRgba(ringHex, 0.95));
+  core.addColorStop(0.68, hexToRgba(fillHex, 0.55));
+  core.addColorStop(1.0, hexToRgba(fillHex, 0.0));
+  ctx.fillStyle = core;
   ctx.beginPath();
-  ctx.arc(c, c, 15, 0, Math.PI * 2);
-  ctx.fillStyle = ringHex;
-  ctx.fill();
-
-  // Colored inner dot
-  ctx.beginPath();
-  ctx.arc(c, c, 11, 0, Math.PI * 2);
-  ctx.fillStyle = fillHex;
-  ctx.fill();
-
-  // Bright center highlight
-  ctx.beginPath();
-  ctx.arc(c, c, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = "#ffffff";
-  ctx.globalAlpha = 0.72;
+  ctx.arc(c, c, c * 0.24, 0, Math.PI * 2);
   ctx.fill();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
   return texture;
 }
 
@@ -909,7 +916,7 @@ export class SanjayaGlobe {
 
     const sprite = new THREE.Sprite(material);
     sprite.position.copy(scenePos);
-    const baseScale = category === "debris" ? 0.0115 : 0.0145;
+    const baseScale = category === "debris" ? 0.022 : 0.028;
     sprite.scale.set(baseScale, baseScale, 1);
     sprite.renderOrder = 4;
 
@@ -976,11 +983,11 @@ export class SanjayaGlobe {
 
       if (isEvent) {
         entity.sprite.material.map = this.markerTextures.event;
-        entity.sprite.scale.set(0.022, 0.022, 1);
+        entity.sprite.scale.set(0.042, 0.042, 1);
         entity.sprite.renderOrder = 6;
       } else if (isSelected) {
         entity.sprite.material.map = this.markerTextures.selected;
-        entity.sprite.scale.set(0.021, 0.021, 1);
+        entity.sprite.scale.set(0.04, 0.04, 1);
         entity.sprite.renderOrder = 6;
       } else {
         entity.sprite.material.map = this.markerTextures[entity.objectCategory] || this.markerTextures.unknown;
