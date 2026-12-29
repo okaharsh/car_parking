@@ -4,7 +4,7 @@
   const scenes = window.SCENES, stage = $("stage"), view = $("view"), ticks = $("ticks");
   const playbackRate = 1.6;
   const pointer = window.POINTER = { x: -999, y: -999 };
-  let index = 0, t = 0, last = 0, paused = false, switching = 0;
+  let index = 0, t = 0, step = 0, motion = 0, last = 0, paused = false, switching = 0;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let intro = true, entering = false, reveal = 0, travel = 0;
   let introSpin = 0, opening = true;
@@ -23,7 +23,7 @@
     introSpin = 0;
     entering = false;
     reveal = travel = 0;
-    index = i; t = 0; const s = scenes[i];
+    index = i; t = step = motion = 0; const s = scenes[i];
     $("title").textContent = s.title; $("text").textContent = s.text;
     document.querySelectorAll("#legend li").forEach((li) => li.classList.toggle("on", s.kinds.includes(li.dataset.kind)));
     [...ticks.children].forEach((b, k) => (k === i ? b.setAttribute("aria-current", "step") : b.removeAttribute("aria-current")));
@@ -31,21 +31,28 @@
   }
   function go(i) {
     if (switching || i < 0 || i >= scenes.length || i === index) return;
+    // Scene 1 to 2 has no fade: the Earth stays on screen and scene 2 shrinks it from where it was.
+    if (index === 0 && i === 1 && !intro) { window.HANDOFF = { t, spin: introSpin }; show(i); setPaused(false); return; }
+    window.HANDOFF = null;
     view.classList.add("leaving");
     switching = setTimeout(() => { switching = 0; show(i); setPaused(false); view.classList.remove("leaving"); }, 330);
   }
   function setPaused(v) { paused = v; $("pause").textContent = v ? "Resume" : "Pause"; }
-  function replay() { t = 0; reveal = travel = 0; entering = false; setPaused(false); }
-  function finish() { opening = intro = entering = false; t = scenes[index].length; setPaused(true); }
+  function replay() { t = step = motion = 0; reveal = travel = 0; entering = false; setPaused(false); }
+  function finish() { opening = intro = entering = false; t = scenes[index].length; step = (scenes[index].steps?.length || 1) - 1; setPaused(true); }
   function forward() {
     if (switching) return;
     if (opening) { opening = false; setPaused(false); return; }
+    // A stepped scene moves to its next stage first.
+    const steps = scenes[index].steps;
+    if (!intro && steps && step < steps.length - 1) { t = steps[step]; step += 1; setPaused(false); return; }
     if (!intro) return go(index + 1);
     entering = true;
     setPaused(false);
   }
   function back() {
     if (index === 0 && !switching) { opening = intro && !entering; intro = true; replay(); }
+    else if (step > 0 && !switching) { step -= 1; t = scenes[index].steps[step]; setPaused(false); }
     else go(index - 1);
   }
   function fullscreen() {
@@ -66,7 +73,7 @@
         D.earth({ x: 800, y: D.lerp(450, 480, p), r: D.lerp(350, 212, p),
           az: .5, el: .36 }, introSpin);
       } else {
-        s.draw(progress, reduced.matches ? progress : t, introSpin);
+        s.draw(progress, reduced.matches ? progress : s.steps ? motion : t, introSpin);
       }
       if (index === 0) {
         const width = D.lerp(900, 220, p);
@@ -78,6 +85,8 @@
     if ($("caption").textContent !== line) $("caption").textContent = line;
     const quiet = s.quiet ? 1 - s.quiet(t) : content;
     $("head").style.opacity = quiet; $("caption").style.opacity = quiet; $("legend").style.opacity = quiet;
+    // Highlight Next while a stage is holding for the presenter.
+    $("next").classList.toggle("waiting", !!s.steps && t >= s.steps[step]);
     fills.forEach((f, k) => { f.style.width = k < index ? "100%" : k > index ? "0" : `${Math.min(100, t / s.length * 100)}%`; });
   }
   function loop(now) {
@@ -90,7 +99,11 @@
           travel = reduced.matches ? 1 : Math.min(1, travel + dt / 1.45);
           if (travel === 1) intro = entering = false;
         }
-      } else t += dt * playbackRate;
+      } else {
+        const s = scenes[index];
+        motion += dt * playbackRate;
+        t = s.steps ? Math.min(s.steps[step], t + dt * playbackRate) : t + dt * playbackRate;
+      }
     }
     render(); requestAnimationFrame(loop);
   }
