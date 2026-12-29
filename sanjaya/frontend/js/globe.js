@@ -32,7 +32,7 @@ export {
 const CAMERA_FOV = 42;
 const MIN_CAMERA_DISTANCE = EARTH_RADIUS * 1.18;
 const MAX_CAMERA_DISTANCE = EARTH_RADIUS * 8.8;
-const DEFAULT_DISPLAY_LIMIT = 80; // Within 50–100 selected objects
+const DEFAULT_DISPLAY_LIMIT = 200; // Default evenly sampled objects rendered on the 3D globe
 
 const CATEGORY_HEX = {
   satellite: "#68d4df",
@@ -852,8 +852,15 @@ export class SanjayaGlobe {
     if (picked.length < DEFAULT_DISPLAY_LIMIT && other.length) {
       picked.push(...evenlySample(other, DEFAULT_DISPLAY_LIMIT - picked.length));
     }
-    if (picked.length < 100 && activeOther.length) {
-      picked.push(...evenlySample(activeOther, 100 - picked.length));
+    if (picked.length < DEFAULT_DISPLAY_LIMIT && activeOther.length) {
+      picked.push(...evenlySample(activeOther, DEFAULT_DISPLAY_LIMIT - picked.length));
+    }
+    if (picked.length < DEFAULT_DISPLAY_LIMIT) {
+      const pickedIds = new Set(picked.map((obj) => String(obj.norad_cat_id)));
+      const remaining = results.filter((obj) => !pickedIds.has(String(obj.norad_cat_id)));
+      if (remaining.length) {
+        picked.push(...evenlySample(remaining, DEFAULT_DISPLAY_LIMIT - picked.length));
+      }
     }
 
     const deduped = [];
